@@ -1,14 +1,14 @@
 #!/bin/zsh
 set -euo pipefail
 
-if (( $# != 1 )); then
+if (($# != 1)); then
   print -u2 'usage: build.sh OUTPUT.app'
   exit 1
 fi
 
 script_dir=${0:a:h}
 app_path=${1:a}
-if [[ "$app_path" != *.app || -e "$app_path" || -L "$app_path" ]]; then
+if [[ $app_path != *.app || -e $app_path || -L $app_path ]]; then
   print -u2 'OUTPUT.app must be a new application path'
   exit 1
 fi

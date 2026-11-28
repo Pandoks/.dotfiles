@@ -2,7 +2,10 @@
 
 set -eu
 
-command -v jq > /dev/null 2>&1 || { printf '[%s]' "$(basename "$PWD")"; exit 0; }
+command -v jq > /dev/null 2>&1 || {
+  printf '[%s]' "$(basename "$PWD")"
+  exit 0
+}
 
 has_git=""
 command -v git > /dev/null 2>&1 && has_git=1
