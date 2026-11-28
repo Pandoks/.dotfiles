@@ -1,0 +1,25 @@
+[tools]
+actionlint = "1.7.12"
+"npm:prettier" = "3.10.1"
+shellcheck = "0.11.0"
+shfmt = "3.14.1"
+stylua = "2.6.0"
+
+[tasks.format]
+description = "Format shell, Lua, and Markdown files"
+run = [
+  "git ls-files -z '*.sh' | xargs -0 shfmt -w",
+  "git ls-files -z '*.lua' | xargs -0 stylua",
+  "git ls-files -z '*.md' | xargs -0 prettier --write",
+]
+
+[tasks.lint]
+description = "Check formatting, shell scripts, and workflows"
+run = [
+  "git ls-files -z '*.sh' | xargs -0 shfmt -d",
+  "git ls-files -z '*.lua' | xargs -0 stylua --check",
+  "git ls-files -z '*.md' | xargs -0 prettier --check",
+  # shellcheck cannot parse the zsh scripts in url_router.
+  "git ls-files -z '*.sh' ':!.hammerspoon/url_router' | xargs -0 shellcheck",
+  "actionlint",
+]
