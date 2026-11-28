@@ -24,11 +24,11 @@ install_file_if_changed() (
 )
 
 apt_is_available() {
-  command -v apt-get >/dev/null 2>&1 && command -v dpkg >/dev/null 2>&1
+  command -v apt-get > /dev/null 2>&1 && command -v dpkg > /dev/null 2>&1
 }
 
 pacman_is_available() {
-  command -v pacman >/dev/null 2>&1
+  command -v pacman > /dev/null 2>&1
 }
 
 configure_apt_repository() (
@@ -47,7 +47,7 @@ configure_apt_repository() (
   curl -fsSL "$signing_key_url" \
     -o "$temporary_directory/${repository_name}.asc"
 
-  cat >"$temporary_directory/${repository_name}.sources" <<EOF
+  cat > "$temporary_directory/${repository_name}.sources" << EOF
 Types: deb
 URIs: $repository_url
 Suites: $repository_suite
