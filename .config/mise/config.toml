@@ -59,7 +59,7 @@ for skill in \
   google-gemini/demolab@deep-research \
   google-gemini/demolab@gemini-frontend-design
 do
-  [ -d "$HOME/.agents/skills/${skill#*@}" ] || mise exec -- npx -y skills add "$skill" -g -a claude-code codex -y
+  [ "$HOME/.claude/skills/${skill#*@}" -ef "$HOME/.agents/skills/${skill#*@}" ] || mise exec -- npx -y skills add "$skill" -g -a claude-code codex -y
 done
 '''
 
