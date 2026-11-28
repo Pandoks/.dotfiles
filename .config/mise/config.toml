@@ -45,6 +45,14 @@ minimum_release_age_excludes = ["github:pingdotgg/t3code", "claude-code", "codex
 [bootstrap.user]
 login_shell = "/bin/zsh"
 
+[bootstrap.hooks.post-tools]
+run = '''
+agents="claude-code codex gemini-cli kimi-code-cli opencode"
+mise exec -- npx -y skills add Pandoks/skills --skill '*' -g -a $agents -y
+mise exec -- npx -y skills add vercel-labs/skills --skill find-skills -g -a $agents -y
+mise exec -- npx -y skills add google-gemini/demolab --skill deep-research gemini-frontend-design -g -a $agents -y
+'''
+
 [dotfiles]
 "~/.config/mise" = "." # mise directory
 "~/.miserc.toml" = "../../.miserc.toml"
