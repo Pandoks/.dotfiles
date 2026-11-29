@@ -45,9 +45,17 @@ minimum_release_age_excludes = ["github:pingdotgg/t3code", "claude-code", "codex
 [bootstrap.user]
 login_shell = "/bin/zsh"
 
-# update also installs the skills in ~/.agents/.skill-lock.json that are missing
 [bootstrap.hooks.post-tools]
-run = "mise exec -- npx -y skills update -g -y"
+run = '''
+for skill in \
+  Pandoks/skills@clean-up Pandoks/skills@create-worktree Pandoks/skills@dream \
+  Pandoks/skills@orchestrate Pandoks/skills@pr-ready Pandoks/skills@test-audit \
+  vercel-labs/skills@find-skills \
+  google-gemini/demolab@deep-research google-gemini/demolab@gemini-frontend-design
+do
+  [ "$HOME/.claude/skills/${skill#*@}" -ef "$HOME/.agents/skills/${skill#*@}" ] || mise exec -- npx -y skills add "$skill" -g -a claude-code codex -y
+done
+'''
 
 [dotfiles]
 "~/.config/mise" = "." # mise directory
@@ -76,8 +84,6 @@ run = "mise exec -- npx -y skills update -g -y"
 "~/.t3/userdata/themes/nyx.json" = { source = "../t3/themes/nyx.json", mode = "copy" }
 
 "~/.ssh/config" = "../../.ssh/config"
-
-"~/.agents/.skill-lock.json" = "../../.agents/.skill-lock.json"
 
 "~/.claude/settings.json" = "../../.claude/settings.json"
 "~/.claude/statusline.sh" = "../../.claude/statusline.sh"
