@@ -1,0 +1,112 @@
+{
+  "version": 3,
+  "skills": {
+    "test-audit": {
+      "source": "Pandoks/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/Pandoks/skills.git",
+      "commit": "cf80975dbd825ec70a6225d0c71d0699b02f1f9c",
+      "skillPath": "skills/test-audit/SKILL.md",
+      "skillFolderHash": "8aae0941cb7206cbca1c3e4229e96fc73e07982b",
+      "installedAt": "2026-10-01T09:18:03.157Z",
+      "updatedAt": "2026-11-24T04:24:32.649Z"
+    },
+    "find-skills": {
+      "source": "vercel-labs/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/vercel-labs/skills.git",
+      "skillPath": "skills/find-skills/SKILL.md",
+      "skillFolderHash": "76a98a285cb0434f3d39e1a873823556330e398b",
+      "installedAt": "2026-10-01T09:18:17.736Z",
+      "updatedAt": "2026-10-01T09:18:17.736Z"
+    },
+    "clean-up": {
+      "source": "Pandoks/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/Pandoks/skills.git",
+      "commit": "cf80975dbd825ec70a6225d0c71d0699b02f1f9c",
+      "skillPath": "skills/clean-up/SKILL.md",
+      "skillFolderHash": "5ce836d3cf1a34187bf230825f43f2960a53df70",
+      "installedAt": "2026-10-01T09:19:15.845Z",
+      "updatedAt": "2026-11-24T04:24:32.645Z"
+    },
+    "create-worktree": {
+      "source": "Pandoks/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/Pandoks/skills.git",
+      "commit": "cf80975dbd825ec70a6225d0c71d0699b02f1f9c",
+      "skillPath": "skills/create-worktree/SKILL.md",
+      "skillFolderHash": "986f11fa8d80b9475028faf3c40be6332e2c9480",
+      "installedAt": "2026-10-01T09:19:15.847Z",
+      "updatedAt": "2026-11-24T04:24:32.647Z"
+    },
+    "orchestrate": {
+      "source": "Pandoks/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/Pandoks/skills.git",
+      "commit": "cf80975dbd825ec70a6225d0c71d0699b02f1f9c",
+      "skillPath": "skills/orchestrate/SKILL.md",
+      "skillFolderHash": "6bc124bef1c57c7879e52db9bd66bf1a00deed25",
+      "installedAt": "2026-10-01T09:19:15.847Z",
+      "updatedAt": "2026-11-24T04:24:32.648Z"
+    },
+    "dream": {
+      "source": "Pandoks/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/Pandoks/skills.git",
+      "commit": "cf80975dbd825ec70a6225d0c71d0699b02f1f9c",
+      "skillPath": "skills/dream/SKILL.md",
+      "skillFolderHash": "18e058d6ceffaf89423a6e894bcc1f409a51e517",
+      "installedAt": "2026-11-23T20:38:26.520Z",
+      "updatedAt": "2026-11-24T04:24:32.648Z"
+    },
+    "pr-ready": {
+      "source": "Pandoks/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/Pandoks/skills.git",
+      "commit": "cf80975dbd825ec70a6225d0c71d0699b02f1f9c",
+      "skillPath": "skills/pr-ready/SKILL.md",
+      "skillFolderHash": "9dc0a7b531d366ce119ae51da8d1e91cb97017ca",
+      "installedAt": "2026-11-23T20:38:26.520Z",
+      "updatedAt": "2026-11-24T04:24:32.648Z"
+    },
+    "deep-research": {
+      "source": "google-gemini/demolab",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/google-gemini/demolab.git",
+      "commit": "6a5e364114af46a31afd64f833a41e3d83271da6",
+      "skillPath": "skills/deep-research/SKILL.md",
+      "skillFolderHash": "2e97e6169a2eaabb8215a3c374c9ff0c1607c560",
+      "installedAt": "2026-11-28T22:30:50.571Z",
+      "updatedAt": "2026-11-28T22:30:50.571Z"
+    },
+    "gemini-frontend-design": {
+      "source": "google-gemini/demolab",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/google-gemini/demolab.git",
+      "commit": "6a5e364114af46a31afd64f833a41e3d83271da6",
+      "skillPath": "skills/gemini-frontend-design/SKILL.md",
+      "skillFolderHash": "f7bc01bee43b2fc33251eb2dbf72d513e58cec70",
+      "installedAt": "2026-11-28T22:30:50.576Z",
+      "updatedAt": "2026-11-28T22:30:50.576Z"
+    }
+  },
+  "dismissed": {
+    "findSkillsPrompt": true
+  },
+  "lastSelectedAgents": [
+    "amp",
+    "cline",
+    "codex",
+    "cursor",
+    "droid",
+    "gemini-cli",
+    "github-copilot",
+    "kilo",
+    "kimi-code-cli",
+    "opencode",
+    "warp",
+    "zed",
+    "claude-code"
+  ]
+}
