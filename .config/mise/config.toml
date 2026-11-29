@@ -45,6 +45,27 @@ minimum_release_age_excludes = ["github:pingdotgg/t3code", "claude-code", "codex
 [bootstrap.user]
 login_shell = "/bin/zsh"
 
+[bootstrap.hooks.post-tools]
+run = '''
+for skill in \
+  Pandoks/skills@clean-up \
+  Pandoks/skills@create-worktree \
+  Pandoks/skills@dream \
+  Pandoks/skills@orchestrate \
+  Pandoks/skills@pr-ready \
+  Pandoks/skills@test-audit \
+  vercel-labs/skills@find-skills \
+  google-gemini/demolab@deep-research \
+  google-gemini/demolab@gemini-frontend-design
+do
+  for agent in .claude .gemini/config .grok; do
+    [ "$HOME/$agent/skills/${skill#*@}" -ef "$HOME/.agents/skills/${skill#*@}" ] && continue
+    mise exec -- npx -y skills add "$skill" -g -a claude-code codex antigravity-cli grok -y
+    break
+  done
+done
+'''
+
 [dotfiles]
 "~/.config/mise" = "." # mise directory
 "~/.miserc.toml" = "../../.miserc.toml"

@@ -7,8 +7,8 @@
 [![mise](https://img.shields.io/badge/managed_with-mise-2F80ED?style=flat-square)](https://mise.jdx.dev/)
 [![Last commit](https://img.shields.io/github/last-commit/Pandoks/.dotfiles?style=flat-square)](https://github.com/Pandoks/.dotfiles/commits/master)
 
-Installs system packages and developer tools, clones shell plugins, selects Zsh, and links
-application config.
+Installs system packages, developer tools, and agent skills, clones shell plugins, selects Zsh, and
+links application config.
 
 ## Supported systems
 
