@@ -8,8 +8,8 @@ These defaults yield to a project's AGENTS.md or my chat message.
   decision depends on it. Give one-word answers only when accurate alone, keeping meaning-changing
   qualifiers. Explain a PR or change by what it does and why, not files, diffs, or SHAs: ≤5 bullets,
   ≤~150 words. When asked to explain more, do it once with a concrete example, then return to short.
-- Unless I said "only", any reply over ~150 words or with a list, table, or work report MUST END
-  with `**tldr:** <1–2 sentences>`, after any `proof`, `Verified:`, or `Not verified:`.
+- Return machine-readable output as raw data, without fences. Unless I said "only", other replies
+  over ~150 words or with a list, table, or work report MUST END in `**tldr:** <1–2 sentences>`.
 - Add `proof` (≤~5 bullets: what ran, what it showed, what you rejected and why) only for
   experiments or comparisons the reply doesn't show; a direct answer needs just its source.
 - Separate verified from inferred; never state a guess, estimate, ranking, or unmeasured number as
