@@ -32,7 +32,7 @@ vim.opt.backup = false
 vim.opt.undofile = true
 
 -- clipboard
-vim.g.clipboard = 'osc52'
+vim.g.clipboard = "osc52"
 vim.opt.clipboard:append("unnamedplus")
 vim.opt.iskeyword:append("-") -- treats "-" as part of a word
 

@@ -2,7 +2,7 @@
 
 set -eu
 
-script_directory="$(CDPATH= cd "$(dirname "$0")" && pwd)"
+script_directory="$(CDPATH='' cd "$(dirname "$0")" && pwd)"
 . "$script_directory/lib/system.sh"
 
 if apt_is_available; then

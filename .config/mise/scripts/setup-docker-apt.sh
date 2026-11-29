@@ -2,14 +2,15 @@
 
 set -eu
 
-script_directory="$(CDPATH= cd "$(dirname "$0")" && pwd)"
+script_directory="$(CDPATH='' cd "$(dirname "$0")" && pwd)"
 . "$script_directory/lib/system.sh"
 
 apt_is_available || exit 0
 
+# shellcheck source=/dev/null
 . /etc/os-release
 case "${ID:-}" in
-  ubuntu|debian) docker_distribution="$ID" ;;
+  ubuntu | debian) docker_distribution="$ID" ;;
   *)
     echo "Skipping Docker repository setup: ${ID:-unknown} is not a supported Docker apt distribution."
     exit 0
