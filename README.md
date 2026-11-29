@@ -62,6 +62,13 @@ brew install mise
 
 Some features need [SIP] partially disabled.
 
+This lets root modify SIP-protected system files and preinstalled apps, attach a debugger to or
+inject code into any process (including Apple's), and change protected NVRAM variables, including
+boot arguments. On Apple Silicon, it also lowers the startup disk from Full Security to Permissive
+Security, turns off Apple Pay on the Mac, and stops App Store iPhone and iPad apps from launching.
+
+To undo, run `csrutil enable` in recoveryOS, then set **Full Security** in Startup Security Utility.
+
 1. Shut down, then hold power until startup options appear.
 2. **Options → Continue**. Authenticate when prompted.
 3. **Utilities → Terminal**, then run the command for your Mac and authenticate:
@@ -155,6 +162,10 @@ sudo systemctl enable --now tailscaled  # Linux
 sudo brew services start tailscale      # macOS
 sudo tailscale up
 ```
+
+On macOS, turn on **When switching to an application, switch to a Space with open windows for the
+application** under **System Settings → Desktop & Dock → Mission Control**; the Hammerspoon Dock
+helper requires it for Dock clicks and app activations to reach the app's Space.
 
 The source of truth is [`.config/mise/config.toml`](.config/mise/config.toml), with OS-specific
 packages in the adjacent `config.linux.toml` and `config.macos.toml` files.
