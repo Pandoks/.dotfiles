@@ -62,12 +62,14 @@ brew install mise
 
 Some features need [SIP] partially disabled.
 
-This lets root modify SIP-protected system files and preinstalled apps, attach a debugger to or
+This lets root modify SIP-protected files outside the sealed system volume, attach a debugger to or
 inject code into any process (including Apple's), and change protected NVRAM variables, including
 boot arguments. On Apple Silicon, it also lowers the startup disk from Full Security to Permissive
 Security, turns off Apple Pay on the Mac, and stops App Store iPhone and iPad apps from launching.
 
-To undo, run `csrutil enable` in recoveryOS, then set **Full Security** in Startup Security Utility.
+To undo, first remove `-arm64e_preview_abi` in normal macOS, before SIP blocks NVRAM changes: run
+`sudo nvram -d boot-args` if it is the only argument, or set `boot-args` without it, keeping the
+rest. In recoveryOS, run `csrutil enable`, then set **Full Security** in Startup Security Utility.
 
 1. Shut down, then hold power until startup options appear.
 2. **Options → Continue**. Authenticate when prompted.
