@@ -53,7 +53,11 @@ for skill in \
   vercel-labs/skills@find-skills \
   google-gemini/demolab@deep-research google-gemini/demolab@gemini-frontend-design
 do
-  [ "$HOME/.claude/skills/${skill#*@}" -ef "$HOME/.agents/skills/${skill#*@}" ] || mise exec -- npx -y skills add "$skill" -g -a claude-code codex -y
+  for agent in .claude .gemini/config .grok; do
+    [ "$HOME/$agent/skills/${skill#*@}" -ef "$HOME/.agents/skills/${skill#*@}" ] && continue
+    mise exec -- npx -y skills add "$skill" -g -a claude-code codex antigravity-cli grok -y
+    break
+  done
 done
 '''
 
