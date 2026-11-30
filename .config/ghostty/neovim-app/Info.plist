@@ -2,10 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleDevelopmentRegion</key>
-  <string>en</string>
-  <key>CFBundleDisplayName</key>
-  <string>Ghostty Neovim</string>
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>
@@ -18,7 +14,6 @@
       <key>LSItemContentTypes</key>
       <array>
         <string>public.text</string>
-        <string>public.source-code</string>
         <string>public.data</string>
         <string>public.folder</string>
       </array>
@@ -36,13 +31,7 @@
   <string>Ghostty Neovim</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
-  <key>CFBundleShortVersionString</key>
-  <string>1.0</string>
-  <key>CFBundleVersion</key>
-  <string>1</string>
   <key>LSUIElement</key>
   <true/>
-  <key>NSAppleEventsUsageDescription</key>
-  <string>Ghostty Neovim controls Ghostty to open files in a new terminal window.</string>
 </dict>
 </plist>
