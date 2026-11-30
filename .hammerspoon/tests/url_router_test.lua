@@ -326,6 +326,8 @@ test("links launch Work for Sieve and Personal for Pandoks, and lookalikes stay 
     ["https://github.com/orgs/Pandoks/projects/1"] = "native",
     ["https://example.test/?next=https://github.com/sieve-data/tofu"] = "native",
     ["https://example.test/?next=https://github.com/Pandoks/.dotfiles"] = "native",
+    ["https://pandoks.awsapps.com/start/#/device?user_code=GPVR-STBQ"] = "Default",
+    ["https://sieve.awsapps.com/start/#/device?user_code=GPVR-STBQ"] = "native",
     ["https://sieve.ai/blog"] = "Profile 1",
     ["https://sievedata.com/"] = "Profile 1",
     ["https://sieve.ghost.io/ghost/"] = "Profile 1",
