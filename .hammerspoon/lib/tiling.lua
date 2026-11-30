@@ -33,6 +33,7 @@ local areas = {} ---@type table<integer, hs.geometry|false>
 local applied = {} ---@type table<integer, { x: number, y: number, w: number, h: number }>
 local moving = {} ---@type table<integer, integer> in-flight frame updates
 local stopped = false
+local locked = false
 local resyncOnRelease = false
 local unplaced = false
 
@@ -92,6 +93,9 @@ end
 
 ---@param space integer
 local function apply(space)
+  if locked then
+    return
+  end
   for leaf, frame in pairs(frames(space)) do
     local id = leaf.id
     local last = applied[id]
@@ -231,7 +235,7 @@ end
 
 ---@param mouseReleased? boolean
 local function sync(mouseReleased)
-  if stopped then
+  if stopped or locked then
     return
   end
   -- Mid-drag, it would tile a window dragged onto another Space under the cursor.
@@ -801,6 +805,21 @@ tiling.screenWatcher = hs.screen.watcher
     end
   end)
   :start() --[[@as hs.screen.watcher]]
+tiling.lockWatcher = hs.caffeinate.watcher
+  .new(function(event)
+    if event == hs.caffeinate.watcher.screensDidLock then
+      locked = true
+    elseif event == hs.caffeinate.watcher.screensDidUnlock then
+      locked = false
+      areas = {}
+      applied = {}
+      sync()
+      for space in pairs(trees) do
+        apply(space)
+      end
+    end
+  end)
+  :start() --[[@as hs.caffeinate.watcher]]
 sync()
 
 ---@param names string[]
@@ -845,6 +864,7 @@ function tiling.stop()
   tiling.mouseReleaseTap:stop()
   tiling.spaceWatcher:stop()
   tiling.screenWatcher:stop()
+  tiling.lockWatcher:stop()
   tiling.windows:delete()
 end
 
