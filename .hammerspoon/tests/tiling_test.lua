@@ -59,6 +59,7 @@ local function fakeDesktop(windowSpecs)
     },
     screenWatcher = function() end,
     spaceWatcher = function() end,
+    sessionWatcher = function() end,
   }
   local function fakeWindow(spec)
     local app = {
@@ -243,9 +244,13 @@ local function fakeDesktop(windowSpecs)
       end,
     }
   end
+  local sessionWatcher = watcherFor("sessionWatcher")
+  sessionWatcher.screensDidLock = "locked"
+  sessionWatcher.screensDidUnlock = "unlocked"
   local environment = setmetatable({
     print = function() end,
     hs = {
+      caffeinate = { watcher = sessionWatcher },
       geometry = {
         copy = function(source)
           return rect(source.x, source.y, source.w, source.h)
@@ -614,6 +619,40 @@ test("a window moved to another display tiles there, after the drag when there i
   desktop.mouseButtons = {}
   assertEqual(desktop:frame(2), "0,0 500x600", "the release retiles both displays")
   assertEqual(desktop:frame(1), "500,0 500x600")
+end)
+
+test("a display change while the screen is locked waits for the unlock to retile", function()
+  local desktop = fakeDesktop({
+    { id = 1, app = "Ghostty" },
+    { id = 2, app = "Slack" },
+    { id = 3, app = "Helium", space = 2 },
+  })
+  desktop.sessionWatcher("locked")
+  desktop.failFrame = true
+  desktop.width = 800
+  local framesBefore = desktop.counts.frame
+  desktop.screenWatcher()
+  desktop:drag(2, rect(100, 100, 300, 300))
+  assertEqual(desktop.counts.frame, framesBefore, "nothing moves while macOS would reject it")
+  desktop:windowSpec(1).standard = false
+  desktop:event("unminimized", 2)
+  desktop:windowSpec(1).standard = nil
+  desktop.failFrame = false
+  desktop.sessionWatcher("unlocked")
+  assertEqual(desktop:frame(1), "0,0 400x600", "the unlock fits the layout to the new display")
+  assertEqual(desktop:frame(2), "400,0 400x600", "windows unreadable while locked keep their place")
+
+  desktop.sessionWatcher("locked")
+  desktop.width = 900
+  desktop.sessionWatcher("unlocked")
+  assertEqual(desktop:frame(1), "0,0 450x600", "a display change it never heard about lands too")
+
+  desktop.sessionWatcher("locked")
+  desktop.frames[3] = rect(1200, 100, 300, 300)
+  desktop:windowSpec(2).space = 4
+  desktop.sessionWatcher("unlocked")
+  assertEqual(desktop:frame(3), "1000,0 900x600", "a window displaced unnoticed is put back")
+  assertEqual(desktop:frame(1), "0,0 900x600", "a window moved to another Space leaves its tile")
 end)
 
 test("a window moved to another Space on the same display retiles both once released", function()
