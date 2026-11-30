@@ -27,7 +27,17 @@ fi
 
 mkdir -p "$applications_directory"
 staging_directory="$(mktemp -d "$applications_directory/.ghostty-neovim.XXXXXX")"
-trap 'rm -rf "$staging_directory"' EXIT
+swapped=0
+cleanup() {
+  if [ "$swapped" = 0 ] \
+    && [ ! -e "$app_path" ] \
+    && [ ! -L "$app_path" ] \
+    && { [ -e "$staging_directory/previous.app" ] || [ -L "$staging_directory/previous.app" ]; }; then
+    mv "$staging_directory/previous.app" "$app_path" || true
+  fi
+  rm -rf "$staging_directory"
+}
+trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -54,12 +64,8 @@ if [ -e "$app_path" ] || [ -L "$app_path" ]; then
   mv "$app_path" "$staging_directory/previous.app"
   replaced_existing=1
 fi
-if ! mv "$staged_app" "$app_path"; then
-  if [ "$replaced_existing" = 1 ]; then
-    mv "$staging_directory/previous.app" "$app_path" || true
-  fi
-  exit 1
-fi
+mv "$staged_app" "$app_path"
+swapped=1
 
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
   -f "$app_path"

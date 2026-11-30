@@ -48,35 +48,71 @@ private func isGhosttyRunning() -> Bool {
     .contains { !$0.isTerminated }
 }
 
-private func openInRunningGhostty(command: String, workingDirectory: String) async -> Bool {
+private func openInRunningGhostty(command: String, workingDirectory: String) async -> String? {
   await withCheckedContinuation { continuation in
     let process = Process()
+    let errorPipe = Pipe()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
     process.arguments = ["-e", openWindowAppleScript, "--", command, workingDirectory]
+    process.standardError = errorPipe
     process.terminationHandler = { finishedProcess in
-      continuation.resume(returning: finishedProcess.terminationStatus == 0)
+      let data = errorPipe.fileHandleForReading.readDataToEndOfFile()
+      if finishedProcess.terminationStatus == 0 {
+        continuation.resume(returning: nil)
+        return
+      }
+      let message = String(decoding: data, as: UTF8.self)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      continuation.resume(
+        returning: message.isEmpty
+          ? "Ghostty AppleScript failed (exit \(finishedProcess.terminationStatus))."
+          : message
+      )
     }
 
     do {
       try process.run()
+      try? errorPipe.fileHandleForWriting.close()
     } catch {
-      continuation.resume(returning: false)
+      try? errorPipe.fileHandleForWriting.close()
+      continuation.resume(returning: error.localizedDescription)
     }
   }
 }
 
+@MainActor
+private func reportError(_ message: String) {
+  NSLog("Ghostty Neovim: %@", message)
+  NSApp.activate()
+  let alert = NSAlert()
+  alert.messageText = "Ghostty Neovim"
+  alert.informativeText = message
+  alert.alertStyle = .warning
+  alert.runModal()
+}
+
 private func openInGhostty(command: String, workingDirectory: String) async {
-  if isGhosttyRunning(),
-    await openInRunningGhostty(command: command, workingDirectory: workingDirectory)
-  {
-    return
+  if isGhosttyRunning() {
+    guard
+      let errorMessage = await openInRunningGhostty(
+        command: command,
+        workingDirectory: workingDirectory
+      )
+    else {
+      return
+    }
+    if isGhosttyRunning() {
+      await reportError(errorMessage)
+      return
+    }
   }
 
-  guard !isGhosttyRunning(),
+  guard
     let ghosttyURL = NSWorkspace.shared.urlForApplication(
       withBundleIdentifier: ghosttyBundleIdentifier
     )
   else {
+    await reportError("Ghostty is not installed.")
     return
   }
 
@@ -85,7 +121,11 @@ private func openInGhostty(command: String, workingDirectory: String) async {
     "--initial-command=\(command)",
     "--working-directory=\"\(workingDirectory)\"",
   ]
-  _ = try? await NSWorkspace.shared.openApplication(at: ghosttyURL, configuration: configuration)
+  do {
+    _ = try await NSWorkspace.shared.openApplication(at: ghosttyURL, configuration: configuration)
+  } catch {
+    await reportError(error.localizedDescription)
+  }
 }
 
 @MainActor
