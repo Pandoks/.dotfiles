@@ -1,3 +1,4 @@
+local dock = require("lib.dock")
 local filter = require("lib.window_filter")
 local logger = require("lib.logger")
 local windowManager = require("lib.window_manager")
@@ -23,6 +24,7 @@ local serial = 0
 ---@field bundleId string
 ---@field match? WindowMatcher omit = any window
 ---@field args? string[]|fun(): string[]? launch args; nil cancels the launch
+---@field space? integer Mission Control index a launched window is moved to
 
 ---@param pid integer
 ---@param id integer
@@ -145,9 +147,39 @@ local function launch(profile, matcher)
   windows:subscribe(
     { filter.windowCreated, filter.windowTitleChanged },
     function(_, _, _, id, state)
-      if settle() then
-        focus(profile.bundleId, state.pid, id)
+      if not settle() then
+        return
       end
+      if not profile.space then
+        focus(profile.bundleId, state.pid, id)
+        return
+      end
+      local layout, err = windowManager.native.displaySpaces()
+      local home = layout and layout.spaces[profile.space]
+      if not home then
+        logger.error(
+          string.format(
+            "Could not place %s: %s",
+            profile.bundleId,
+            err or ("Space " .. profile.space .. " does not exist")
+          )
+        )
+        return
+      end
+      dock.move(id, home.id, function(moved, failure)
+        if not moved then
+          logger.error(
+            string.format(
+              "Could not move %s to Space %d: %s",
+              profile.bundleId,
+              profile.space,
+              failure
+            )
+          )
+          return
+        end
+        focus(profile.bundleId, state.pid, id, nil, nil, home.id)
+      end)
     end
   )
   launching[launchKey] = {

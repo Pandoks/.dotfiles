@@ -47,7 +47,7 @@ hs.hotkey.bind({ "alt" }, "p", function()
   openOrFocusWindow({ bundleId = "me.proton.pass.electron" })
 end)
 hs.hotkey.bind({ "alt" }, "w", function()
-  openOrFocusWindow({ bundleId = "com.tinyspeck.slackmacgap" })
+  openOrFocusWindow({ bundleId = "com.tinyspeck.slackmacgap", space = 6 })
 end)
 hs.hotkey.bind({ "alt" }, "c", function()
   openOrFocusWindow({ bundleId = "com.cron.electron" }) -- Notion Calendar

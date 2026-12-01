@@ -237,20 +237,25 @@ static CFDataRef switchSpace(uint64_t space, uint64_t *previous) {
   return NULL;
 }
 
+static NSMutableDictionary<NSNumber *, NSNumber *> *leftTimes;
+
 static CFDataRef moveWindow(unsigned long long window, unsigned long long space) {
   int connection = SLSMainConnectionID();
   CFArrayRef windows = (__bridge CFArrayRef) @[ @(window) ];
+  NSArray *before = CFBridgingRelease(SLSCopySpacesForWindows(connection, 7, windows));
   SLSMoveWindowsToManagedSpace(connection, windows, space);
   NSArray *spaces = CFBridgingRelease(SLSCopySpacesForWindows(connection, 7, windows));
   if (![spaces containsObject:@(space)]) {
     return reply([NSString stringWithFormat:@"window %llu did not move to Space %llu", window, space]);
+  }
+  for (NSNumber *previous in before) {
+    if (![spaces containsObject:previous]) leftTimes[previous] = @(clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
   }
   return NULL;
 }
 
 static NSString *portName;
 static NSString *followError;
-static NSMutableDictionary<NSNumber *, NSNumber *> *leftTimes;
 
 // "<window> <space>", "switch <space>", or "follow" in; nothing out on success, else the error.
 static CFDataRef handle(__unused CFMessagePortRef port, __unused SInt32 message, CFDataRef data, __unused void *info) {
@@ -279,7 +284,7 @@ static CFDataRef handle(__unused CFMessagePortRef port, __unused SInt32 message,
 
 static void followSpace(uint64_t space) {
   @try {
-    // Stale follows were observed 25-280 ms after our switch; WindowServer waits 100 ms before asking Dock.
+    // Stale follows: 25-280 ms after a switch, ~100 ms after a move; WindowServer waits 100 ms before asking Dock.
     NSNumber *left = leftTimes[@(space)];
     if (left && clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - left.unsignedLongLongValue <= NSEC_PER_SEC) {
       NSLog(@"%@: ignored follow space=%llu reason=left", portName, space);

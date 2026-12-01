@@ -51,8 +51,10 @@ never open apps, show popups, or change default handlers.
 The window profiles suite (`window_profiles_test.lua`) checks that a profile's window on another
 Space or minimized is restored rather than relaunched, that launches ignore repeat presses until
 their window appears, which is then focused, that tracker events and launch matching use cached
-window state without synchronous Accessibility reads, and that failed launches and missing browser
-profiles report without launching. Hidden apps, Space switches, cold launches, and Chromium's
+window state without synchronous Accessibility reads, that failed launches and missing browser
+profiles report without launching, and that a profile with `space` moves a launched window to that
+Space before focusing (passing that Space ID), or reports without focusing if the Space does not
+exist or the move fails. Hidden apps, Space switches, cold launches, and Chromium's
 `<page> - <browser> - <profile>` titles were checked manually with Helium, Ghostty, and Slack on
 macOS 27.0.1 and 27.2. Launches run in the foreground: Ghostty 1.3.1 makes no window until active.
 
