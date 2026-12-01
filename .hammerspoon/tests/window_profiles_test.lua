@@ -4,6 +4,7 @@ local tasks, errors, calls, reportRaises = {}, {}, {}, false
 local apps, rows, failure, filters, timers = {}, {}, nil, {}, {}
 local scans, scanArgs, pendingScans, focusLive, focusSpaces, deferScans = {}, {}, {}, {}, {}, false
 local mainWindowCalls, allWindowsCalls = 0, 0
+local moves = {}
 local environment = setmetatable({
   hs = {
     application = {
@@ -75,6 +76,12 @@ local modules = {
       end
     end,
   },
+  ["lib.dock"] = {
+    move = function(id, space, done)
+      calls[#calls + 1] = "move " .. id .. " " .. space
+      moves[#moves + 1] = done
+    end,
+  },
   ["lib.window_filter"] = {
     windowCreated = "windowCreated",
     windowDestroyed = "windowDestroyed",
@@ -139,6 +146,7 @@ local function reset()
   tasks, errors, calls, apps, rows, failure, filters, timers = {}, {}, {}, {}, {}, nil, {}, {}
   scans, scanArgs, pendingScans, focusLive, focusSpaces, deferScans = {}, {}, {}, {}, {}, false
   mainWindowCalls, allWindowsCalls = 0, 0
+  moves = {}
   modules["lib.window_manager"].native = nil
   openOrFocusWindow = assert(loadfile(root .. "/../window_profiles.lua", "t", environment))()
 end
@@ -508,5 +516,31 @@ check("forwards resolved space and keeps cache on transient focus failures", fun
   failure = nil
   openOrFocusWindow(work)
   assert(#scans == 1, "window unavailable evicts cached window")
+end)
+check("a launched window moves to its profile's Space before focus, else reports", function()
+  local slack = { bundleId = "com.tinyspeck.slackmacgap", space = 2 }
+  modules["lib.window_manager"].native = {
+    displaySpaces = function()
+      return { spaces = { { id = 4 }, { id = 9 } } }
+    end,
+  }
+  openOrFocusWindow(slack)
+  appear("com.tinyspeck.slackmacgap", "Slack", 4)
+  assert(table.concat(calls, ", ") == "move 4 9", table.concat(calls, ", "))
+  moves[1](true)
+  assert(table.concat(calls, ", ") == "move 4 9, focus 7 4", table.concat(calls, ", "))
+  assert(focusSpaces[1] == 9 and #errors == 0)
+
+  openOrFocusWindow(slack)
+  appear("com.tinyspeck.slackmacgap", "Slack", 5)
+  moves[2](false, "no reply")
+  assert(#calls == 3 and calls[3] == "move 5 9", table.concat(calls, ", "))
+  assert(#errors == 1 and errors[1]:find("no reply", 1, true), errors[1])
+
+  slack.space = 3
+  openOrFocusWindow(slack)
+  appear("com.tinyspeck.slackmacgap", "Slack", 6)
+  assert(#calls == 3, table.concat(calls, ", "))
+  assert(#errors == 2 and errors[2]:find("Space 3 does not exist", 1, true), errors[2])
 end)
 print("RESULT " .. passed .. " passed, 0 failed")
