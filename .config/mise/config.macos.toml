@@ -22,6 +22,7 @@
 "brew-cask:t3-code" = "latest"
 "brew-cask:gifox" = "latest"
 "brew-cask:grok-bot" = "latest"
+"brew-cask:opencode-desktop" = "latest"
 "brew-cask:notion-calendar" = "latest"
 "brew-cask:proton-drive" = "latest"
 "brew-cask:proton-pass" = "latest"

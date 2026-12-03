@@ -79,6 +79,7 @@ protonvpn = { uris = "https://repo.protonvpn.com/debian", suites = "stable", key
 "pacman:tailscale" = "latest"
 "pacman:ghostty" = "latest"
 "pacman:ttf-hack-nerd" = "latest"
+"pacman:opencode-desktop" = "latest"
 "pacman:docker" = "latest"
 "pacman:containerd" = "latest"
 "pacman:docker-buildx" = "latest"
