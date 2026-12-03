@@ -1,4 +1,4 @@
-local openOrFocusWindow = require("window_profiles")
+local windowProfiles = require("window_profiles")
 
 ---@param title string
 ---@param command string
@@ -17,15 +17,15 @@ local function ghosttyProfile(title, command)
 end
 
 hs.hotkey.bind({ "alt" }, "e", function()
-  openOrFocusWindow(
+  windowProfiles.open(
     ghosttyProfile("t470", [[ssh -t t470 "zsh -lc 'exec tmux new-session -A -s T470'"]])
   )
 end)
 hs.hotkey.bind({ "alt" }, "r", function()
-  openOrFocusWindow(ghosttyProfile("dev", "ssh -t dev tmux new-session -A -s Dev"))
+  windowProfiles.open(ghosttyProfile("dev", "ssh -t dev tmux new-session -A -s Dev"))
 end)
 hs.hotkey.bind({ "alt" }, "t", function()
-  openOrFocusWindow(
+  windowProfiles.open(
     ghosttyProfile("local", [[/bin/zsh -lc 'exec mise exec -- tmux new-session -A -s Pandoks']])
   )
 end)

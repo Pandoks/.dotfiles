@@ -43,43 +43,14 @@ end
 ---@param pid integer
 ---@param id integer
 ---@param title string
----@param minimized boolean
----@param observed? boolean
----@return KnownWindow
-local function cache(pid, id, title, minimized, observed)
-  local entry = known[id]
-  if entry and entry.pid == pid then
-    if title ~= "" then
-      entry.title = title
-    end
-    entry.minimized = minimized
-    if observed then
-      entry.observed = true
-    end
-    return entry
-  end
-  entry = {
-    pid = pid,
-    id = id,
-    title = title,
-    minimized = minimized,
-    recent = 0,
-    observed = observed == true,
-  }
-  known[id] = entry
-  return entry
-end
-
----@param id integer
----@param title string
 ---@param bundleId? string
 ---@return string?
-local function matchedIdentity(id, title, bundleId)
-  if title == "" or not next(tracked) then
+local function matchedIdentity(pid, id, title, bundleId)
+  if not next(tracked) then
     return nil
   end
   if bundleId == nil then
-    local app = filter.applicationOf(id)
+    local app = filter.applicationOf(id, pid)
     bundleId = app and app:bundleID()
   end
   local profiles = bundleId and tracked[bundleId]
@@ -94,14 +65,40 @@ local function matchedIdentity(id, title, bundleId)
   return nil
 end
 
+---@param pid integer
 ---@param id integer
----@param entry KnownWindow
+---@param title? string
+---@param minimized? boolean
+---@param observed? boolean
 ---@param bundleId? string
-local function identify(id, entry, bundleId)
-  if entry.identity ~= nil then
-    return
+---@return KnownWindow
+local function cache(pid, id, title, minimized, observed, bundleId)
+  local entry = known[id]
+  if entry and entry.pid == pid then
+    if title and title ~= "" then
+      entry.title = title
+    end
+    if minimized ~= nil then
+      entry.minimized = minimized
+    end
+    if observed then
+      entry.observed = true
+    end
+  else
+    entry = {
+      pid = pid,
+      id = id,
+      title = title or "",
+      minimized = minimized == true,
+      recent = 0,
+      observed = observed == true,
+    }
+    known[id] = entry
   end
-  entry.identity = matchedIdentity(id, entry.title, bundleId)
+  if entry.identity == nil then
+    entry.identity = matchedIdentity(pid, id, entry.title, bundleId)
+  end
+  return entry
 end
 
 ---@param profile WindowProfile
@@ -109,40 +106,26 @@ end
 ---@param entry KnownWindow
 ---@param requireObserved boolean
 local function matchesProfile(profile, matcher, entry, requireObserved)
-  if profile.identity and entry.identity ~= nil then
+  if profile.identity then
     return entry.identity == profile.identity
   end
-  if requireObserved and profile.match ~= nil and not entry.observed then
-    return false
-  end
-  if not matcher(entry.title) then
-    return false
-  end
-  if profile.identity then
-    entry.identity = profile.identity
-  end
-  return true
+  return (not requireObserved or profile.match == nil or entry.observed) and matcher(entry.title)
 end
 
 ---@param profile WindowProfile
 local function track(profile)
   local identity = assert(profile.identity, "window_profiles.track requires profile.identity")
-  local matcher = matcherFor(profile.match)
-
   local profiles = tracked[profile.bundleId]
   if not profiles then
     profiles = {}
     tracked[profile.bundleId] = profiles
   end
-  profiles[identity] = matcher
+  profiles[identity] = matcherFor(profile.match)
 
   for _, app in ipairs(hs.application.applicationsForBundleID(profile.bundleId)) do
     for id, state in pairs(filter.statesOf(app:pid())) do
       if state.standard then
-        local entry = cache(state.pid, id, state.title, state.minimized, true)
-        if not entry.identity and entry.title ~= "" and matcher(entry.title) then
-          entry.identity = identity
-        end
+        cache(state.pid, id, state.title, state.minimized, true, profile.bundleId)
       end
     end
   end
@@ -163,7 +146,7 @@ tracker:subscribe({
       return
     end
     if entry and entry.pid == state.pid and not entry.observed then
-      local matched = entry.identity ~= nil and matchedIdentity(id, state.title) or nil
+      local matched = entry.identity ~= nil and matchedIdentity(state.pid, id, state.title) or nil
       if matched ~= nil and matched ~= entry.identity then
         known[id] = nil
       end
@@ -172,29 +155,17 @@ tracker:subscribe({
     end
     entry = cache(state.pid, id, state.title, state.minimized, true)
   elseif entry and entry.pid == state.pid then
-    entry.observed = true
-    if event == filter.windowTitleChanged then
-      if state.title ~= "" then
-        entry.title = state.title
-      end
-    else
-      entry.minimized = state.minimized
-      if event == filter.windowFocused and entry.title == "" and state.title ~= "" then
-        entry.title = state.title
-      end
+    local title = (event == filter.windowTitleChanged or entry.title == "") and state.title or nil
+    local minimized
+    if event ~= filter.windowTitleChanged then
+      minimized = state.minimized
     end
+    entry = cache(state.pid, id, title, minimized, true)
   elseif not state.standard then
     known[id] = nil
     return
   else
     entry = cache(state.pid, id, state.title, state.minimized, true)
-  end
-  if
-    event == filter.windowCreated
-    or event == filter.windowTitleChanged
-    or event == filter.windowFocused
-  then
-    identify(id, entry)
   end
   if event == filter.windowFocused then
     recent = recent + 1
@@ -268,25 +239,18 @@ local function launch(profile, matcher)
     { filter.windowCreated, filter.windowTitleChanged },
     function(_, _, event, id, state)
       local existing = known[id]
-      local otherProfile = profile.identity
+      if
+        event ~= filter.windowCreated
+        and profile.identity
         and existing
         and existing.pid == state.pid
         and existing.identity
         and existing.identity ~= profile.identity
-      if otherProfile and event ~= filter.windowCreated then
+      then
         return
       end
       if not settle() then
         return
-      end
-      if profile.identity then
-        if otherProfile then
-          known[id] = nil
-        end
-        local entry = cache(state.pid, id, state.title, state.minimized)
-        if not entry.identity then
-          entry.identity = profile.identity
-        end
       end
       if not profile.space then
         focus(profile.bundleId, state.pid, id)
@@ -353,6 +317,13 @@ end
 
 ---@param profile WindowProfile
 local function openOrFocusWindow(profile)
+  if
+    profile.identity
+    and not (tracked[profile.bundleId] and tracked[profile.bundleId][profile.identity])
+  then
+    logger.error("Untracked profile " .. profile.identity .. " for " .. profile.bundleId)
+    return
+  end
   serial = serial + 1
   local token = serial
   local matcher = matcherFor(profile.match)
@@ -418,8 +389,7 @@ local function openOrFocusWindow(profile)
     end
     local title = window:title() or ""
     local minimized = window:isMinimized() == true
-    local entry = cache(app:pid(), id, title, minimized)
-    identify(entry.id, entry, profile.bundleId)
+    local entry = cache(app:pid(), id, title, minimized, false, profile.bundleId)
     if
       not minimized
       and matchesProfile(profile, matcher, entry, false)
@@ -468,8 +438,8 @@ local function openOrFocusWindow(profile)
     local target, best, bestSpace
     for _, row in ipairs(rows) do
       if owners[row.pid] and row.root and row.subrole == "AXStandardWindow" then
-        local entry = cache(row.pid, row.id, row.title or "", row.minimized == true)
-        identify(entry.id, entry, profile.bundleId)
+        local entry =
+          cache(row.pid, row.id, row.title or "", row.minimized == true, false, profile.bundleId)
         if matchesProfile(profile, matcher, entry, false) then
           local space = windowManager.spaceOf(row.id)
           local rank = entry.minimized and 3 or space == currentSpace and 1 or 2
@@ -490,11 +460,7 @@ local function openOrFocusWindow(profile)
   list(scanned, pids)
 end
 
----@overload fun(profile: WindowProfile)
-local windowProfiles = setmetatable({ track = track }, {
-  __call = function(_, profile)
-    openOrFocusWindow(profile)
-  end,
-})
-
-return windowProfiles
+return {
+  open = openOrFocusWindow,
+  track = track,
+}
