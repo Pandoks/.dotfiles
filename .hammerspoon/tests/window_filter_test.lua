@@ -150,6 +150,9 @@ local function setup(options)
       end,
       title = function()
         assert(not record.destroyed, "title read after destruction")
+        if record.titleError then
+          return nil
+        end
         return record.title
       end,
       subrole = function()
@@ -167,6 +170,12 @@ local function setup(options)
         return "AXWindow"
       elseif name == "AXSubrole" then
         return record.window:subrole()
+      elseif name == "AXTitle" then
+        assert(not record.destroyed, "title read after destruction")
+        if record.titleError then
+          return nil, record.titleError
+        end
+        return record.title
       elseif name == "AXParent" then
         return record.parent
       elseif name == "AXModal" then
@@ -1337,6 +1346,31 @@ test(
     assert(model.module.applicationOf(100) == model.app)
     assert(model.module.applicationOf(999) == nil)
     custom:delete()
+  end
+)
+
+test(
+  "AXTitleChanged ignores Accessibility errors while nil title clears to empty string",
+  function()
+    local model = setup()
+    local seen = {}
+    model.filter:subscribe(model.module.windowTitleChanged, function(_, _, _, id, state)
+      seen[#seen + 1] = id .. ":" .. state.title
+    end)
+    model.first.title = "Beszel - Helium - Personal"
+    model:emit(model.first, "AXTitleChanged")
+    assert(
+      model.module.statesOf(42)[100].title == "Beszel - Helium - Personal"
+        and #seen == 1
+        and seen[1] == "100:Beszel - Helium - Personal"
+    )
+    model.first.titleError = "Messaging failed"
+    model:emit(model.first, "AXTitleChanged")
+    assert(model.module.statesOf(42)[100].title == "Beszel - Helium - Personal" and #seen == 1)
+    model.first.titleError = nil
+    model.first.title = nil
+    model:emit(model.first, "AXTitleChanged")
+    assert(model.module.statesOf(42)[100].title == "" and #seen == 2 and seen[2] == "100:")
   end
 )
 

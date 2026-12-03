@@ -378,7 +378,11 @@ local function changed(app, element, event)
     emit(app, record, module.windowFocused)
   elseif notifications[event] then
     if event == "AXTitleChanged" then
-      record.state.title = record.window:title() or ""
+      local title, err = record.element:attributeValue("AXTitle")
+      if err ~= nil then
+        return
+      end
+      record.state.title = type(title) == "string" and title or ""
     elseif event == "AXWindowMiniaturized" or event == "AXWindowDeminiaturized" then
       record.state.minimized = event == "AXWindowMiniaturized"
     end
