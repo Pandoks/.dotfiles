@@ -71,11 +71,12 @@ local function cache(pid, id, title, minimized, observed)
 end
 
 ---@param id integer
----@param entry KnownWindow
+---@param title string
 ---@param bundleId? string
-local function identify(id, entry, bundleId)
-  if entry.identity ~= nil or entry.title == "" or not next(tracked) then
-    return
+---@return string?
+local function matchedIdentity(id, title, bundleId)
+  if title == "" or not next(tracked) then
+    return nil
   end
   if bundleId == nil then
     local app = filter.applicationOf(id)
@@ -83,14 +84,24 @@ local function identify(id, entry, bundleId)
   end
   local profiles = bundleId and tracked[bundleId]
   if not profiles then
-    return
+    return nil
   end
   for identity, matcher in pairs(profiles) do
-    if matcher(entry.title) then
-      entry.identity = identity
-      return
+    if matcher(title) then
+      return identity
     end
   end
+  return nil
+end
+
+---@param id integer
+---@param entry KnownWindow
+---@param bundleId? string
+local function identify(id, entry, bundleId)
+  if entry.identity ~= nil then
+    return
+  end
+  entry.identity = matchedIdentity(id, entry.title, bundleId)
 end
 
 ---@param profile WindowProfile
@@ -151,7 +162,12 @@ tracker:subscribe({
       known[id] = nil
       return
     end
-    if not (entry and entry.pid == state.pid and not entry.observed) then
+    if entry and entry.pid == state.pid and not entry.observed then
+      local matched = entry.identity ~= nil and matchedIdentity(id, state.title) or nil
+      if matched ~= nil and matched ~= entry.identity then
+        known[id] = nil
+      end
+    else
       known[id] = nil
     end
     entry = cache(state.pid, id, state.title, state.minimized, true)
@@ -211,10 +227,7 @@ local function focus(bundleId, pid, id, minimized, token, space)
       if
         entry
         and entry.pid == pid
-        and (
-          reason == "process unavailable"
-          or (reason == "window unavailable" and not windowManager.spaceOf(id))
-        )
+        and (reason == "process unavailable" or reason == "window unavailable")
       then
         known[id] = nil
       end
@@ -240,21 +253,7 @@ local function launch(profile, matcher)
   end
   -- `open` returns before the window exists, so the key waits for the window
   local windows = filter.new(function(_, app, state)
-    if not state.standard or app:bundleID() ~= profile.bundleId then
-      return false
-    end
-    if profile.identity then
-      local existing = known[state.id]
-      if
-        existing
-        and existing.pid == state.pid
-        and existing.identity
-        and existing.identity ~= profile.identity
-      then
-        return false
-      end
-    end
-    return matcher(state.title)
+    return state.standard and app:bundleID() == profile.bundleId and matcher(state.title)
   end)
   local function settle()
     local pending = launching[launchKey]
@@ -267,11 +266,23 @@ local function launch(profile, matcher)
   end
   windows:subscribe(
     { filter.windowCreated, filter.windowTitleChanged },
-    function(_, _, _, id, state)
+    function(_, _, event, id, state)
+      local existing = known[id]
+      local otherProfile = profile.identity
+        and existing
+        and existing.pid == state.pid
+        and existing.identity
+        and existing.identity ~= profile.identity
+      if otherProfile and event ~= filter.windowCreated then
+        return
+      end
       if not settle() then
         return
       end
       if profile.identity then
+        if otherProfile then
+          known[id] = nil
+        end
         local entry = cache(state.pid, id, state.title, state.minimized)
         if not entry.identity then
           entry.identity = profile.identity

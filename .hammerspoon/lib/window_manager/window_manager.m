@@ -303,12 +303,50 @@ static NSDictionary<NSNumber *, id> *resolve(pid_t pid, NSSet<NSNumber *> *wante
 
     NSMutableDictionary<NSNumber *, id> *found = [NSMutableDictionary dictionary];
     NSMutableSet<NSNumber *> *unread = [NSMutableSet set];
-    BOOL scanAborted = NO;
+    __block BOOL scanAborted = NO;
+    BOOL (^probe)(uint64_t) = ^BOOL(uint64_t elementID) {
+      memcpy(token + 0xc, &elementID, sizeof elementID);
+      AXUIElementRef candidate = remoteElement(tokenData);
+      if (!candidate) return YES;
+      AXUIElementSetMessagingTimeout(candidate, 1.0);
+      CGWindowID windowID = 0;
+      AXError widError = _AXUIElementGetWindow(candidate, &windowID);
+      if (widError == kAXErrorAPIDisabled || widError == kAXErrorCannotComplete
+        || widError == kAXErrorFailure) {
+        scanAborted = YES;
+        CFRelease(candidate);
+        return NO;
+      }
+      if (widError == kAXErrorSuccess && [missing containsObject:@(windowID)]) {
+        // Menu bars report their window's id too.
+        CFTypeRef role = NULL;
+        AXError roleError = AXUIElementCopyAttributeValue(candidate, kAXRoleAttribute, &role);
+        if (roleError == kAXErrorAPIDisabled || roleError == kAXErrorCannotComplete
+          || roleError == kAXErrorFailure) {
+          scanAborted = YES;
+          if (role) CFRelease(role);
+          CFRelease(candidate);
+          return NO;
+        }
+        if (roleError != kAXErrorSuccess) {
+          [unread addObject:@(windowID)];
+        } else if (role && CFEqual(role, kAXWindowRole)) {
+          found[@(windowID)] = (__bridge id)candidate;
+          [missing removeObject:@(windowID)];
+        }
+        if (role) CFRelease(role);
+      }
+      CFRelease(candidate);
+      return YES;
+    };
+
     const uint64_t forwardLimit = 0x8000;
+    const uint64_t lowRange = 0x8000;
     const uint64_t maxProbes = 0x20000;
+    const uint64_t outwardBudget = anchor >= maxProbes - forwardLimit ? maxProbes - lowRange : maxProbes;
     uint64_t probes = 0;
     uint64_t forward = 0, backward = 0;
-    while (missing.count && probes < maxProbes && !scanAborted) {
+    while (missing.count && probes < outwardBudget && !scanAborted) {
       uint64_t targets[2];
       size_t count = 0;
       if ((forward <= forwardLimit || backward >= anchor) && anchor <= UINT64_MAX - forward) {
@@ -318,41 +356,14 @@ static NSDictionary<NSNumber *, id> *resolve(pid_t pid, NSSet<NSNumber *> *wante
         targets[count++] = anchor - (++backward);
       }
       if (!count) break;
-      for (size_t index = 0; index < count && missing.count && probes < maxProbes; index++) {
-        uint64_t elementID = targets[index];
+      for (size_t index = 0; index < count && missing.count && probes < outwardBudget; index++) {
         probes++;
-        memcpy(token + 0xc, &elementID, sizeof elementID);
-        AXUIElementRef candidate = remoteElement(tokenData);
-        if (!candidate) continue;
-        AXUIElementSetMessagingTimeout(candidate, 1.0);
-        CGWindowID windowID = 0;
-        AXError widError = _AXUIElementGetWindow(candidate, &windowID);
-        if (widError == kAXErrorAPIDisabled || widError == kAXErrorCannotComplete
-          || widError == kAXErrorFailure) {
-          scanAborted = YES;
-          CFRelease(candidate);
-          break;
-        }
-        if (widError == kAXErrorSuccess && [missing containsObject:@(windowID)]) {
-          // Menu bars report their window's id too.
-          CFTypeRef role = NULL;
-          AXError roleError = AXUIElementCopyAttributeValue(candidate, kAXRoleAttribute, &role);
-          if (roleError == kAXErrorAPIDisabled || roleError == kAXErrorCannotComplete
-            || roleError == kAXErrorFailure) {
-            scanAborted = YES;
-            if (role) CFRelease(role);
-            CFRelease(candidate);
-            break;
-          }
-          if (roleError != kAXErrorSuccess) {
-            [unread addObject:@(windowID)];
-          } else if (role && CFEqual(role, kAXWindowRole)) {
-            found[@(windowID)] = (__bridge id)candidate;
-            [missing removeObject:@(windowID)];
-          }
-          if (role) CFRelease(role);
-        }
-        CFRelease(candidate);
+        if (!probe(targets[index])) break;
+      }
+    }
+    if (outwardBudget < maxProbes && missing.count && !scanAborted) {
+      for (uint64_t elementID = 0; elementID < lowRange && missing.count && !scanAborted; elementID++) {
+        if (!probe(elementID)) break;
       }
     }
     CFRelease(tokenData);
@@ -507,7 +518,7 @@ static int focus(lua_State *state) {
       AXUIElementRef target = copyWindow(pid, windowID);
       if (!target) {
         deliver(callback, canary,
-          atomic_load(&focusGeneration) != token ? @"superseded" : @"window unavailable");
+          atomic_load(&focusGeneration) != token ? @"superseded" : @"window accessibility unavailable");
         return;
       }
       if (atomic_load(&focusGeneration) != token || (expectedSpace && !spaceIsActive(expectedSpace))) {
@@ -725,8 +736,12 @@ static int minimize(lua_State *state) {
   CGWindowID windowID = (CGWindowID)lua_tointeger(state, 2);
   CFBooleanRef minimized = lua_toboolean(state, 3) ? kCFBooleanTrue : kCFBooleanFalse;
   schedule(state, 4, queueFor(queues, "window_manager.app", pid), ^NSString *{
+    if (!windowExists(pid, windowID)) {
+      forget(pid, windowID);
+      return @"window unavailable";
+    }
     AXUIElementRef window = copyWindow(pid, windowID);
-    if (!window) return @"window unavailable";
+    if (!window) return @"window accessibility unavailable";
     AXError result = AXUIElementSetAttributeValue(window, kAXMinimizedAttribute, minimized);
     CFRelease(window);
     if (result == kAXErrorInvalidUIElement) forget(pid, windowID);

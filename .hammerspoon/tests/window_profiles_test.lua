@@ -4,7 +4,6 @@ local tasks, errors, calls, reportRaises = {}, {}, {}, false
 local apps, rows, failure, filters, timers = {}, {}, nil, {}, {}
 local filterStates, filterApps = {}, {}
 local scans, scanArgs, pendingScans, focusLive, focusSpaces, deferScans = {}, {}, {}, {}, {}, false
-local pendingFocus, deferFocus = {}, false
 local mainWindowCalls, allWindowsCalls = 0, 0
 local moves = {}
 local environment = setmetatable({
@@ -133,10 +132,6 @@ local modules = {
       calls[#calls + 1] = "focus " .. pid .. " " .. id .. (minimized and " minimized" or "")
       focusLive[#focusLive + 1] = live
       focusSpaces[#focusSpaces + 1] = space
-      if deferFocus then
-        pendingFocus[#pendingFocus + 1] = done
-        return
-      end
       done(not failure, failure)
     end,
   },
@@ -158,7 +153,6 @@ local function reset()
   tasks, errors, calls, apps, rows, failure, filters, timers = {}, {}, {}, {}, {}, nil, {}, {}
   filterStates, filterApps = {}, {}
   scans, scanArgs, pendingScans, focusLive, focusSpaces, deferScans = {}, {}, {}, {}, {}, false
-  pendingFocus, deferFocus = {}, false
   mainWindowCalls, allWindowsCalls = 0, 0
   moves = {}
   modules["lib.window_manager"].native = nil
@@ -531,23 +525,28 @@ check("forwards resolved space and keeps cache on transient focus failures", fun
   openOrFocusWindow(work)
   assert(#errors == 1 and #scans == 0 and focusSpaces[2] == 4)
 
-  failure = "window unavailable"
+  failure = "window accessibility unavailable"
   openOrFocusWindow(work)
   assert(#errors == 2 and #scans == 0)
   appear("net.imput.helium", "Find in page\n    Plan", 1, "windowTitleChanged")
   failure = nil
   openOrFocusWindow(work)
-  assert(#scans == 0 and calls[4] == "focus 7 1", "transient window unavailable keeps sticky entry")
+  assert(
+    #scans == 0 and calls[4] == "focus 7 1",
+    "transient accessibility failure keeps sticky entry"
+  )
 
-  deferFocus = true
+  rows = { row(1, "Reused by another app", { pid = 99, space = 4 }) }
+  failure = "window unavailable"
   openOrFocusWindow(work)
-  rows = {}
-  pendingFocus[1](false, "window unavailable")
-  deferFocus = false
+  failure = nil
+  openOrFocusWindow(work)
+  assert(
+    #errors == 3 and #scans == 1 and #tasks == 1,
+    "window unavailable evicts cached window even when another process reuses its id"
+  )
+
   rows = { row(1, "Plan - Helium - Work", { space = 4 }) }
-  openOrFocusWindow(work)
-  assert(#errors == 3 and #scans == 1, "gone window unavailable evicts cached window")
-
   appear("net.imput.helium", "Plan - Helium - Work", 1, "windowFocused")
   failure = "process unavailable"
   openOrFocusWindow(work)
@@ -671,16 +670,33 @@ check("off-Space scan locks sibling tracked profiles before their first switch",
   assert(#scans == 1 and #tasks == 0 and calls[2] == "focus 7 1")
 end)
 check(
-  "scan-discovered sticky identity survives a later windowCreated with a corrupted title",
+  "scan-discovered sticky identity survives FindBar windowCreated and resets on other-profile reuse",
   function()
     apps = helium()
     rows = { row(30, "Home - Helium - Personal") }
+    openOrFocusWindow.track(personal)
+    openOrFocusWindow.track(work)
     openOrFocusWindow(personal)
     assert(#scans == 1 and calls[1] == "focus 7 30")
     rows[1] = row(30, "Find in page\n    Home")
     appear("net.imput.helium", "Find in page\n    Home", 30, "windowCreated")
     openOrFocusWindow(personal)
     assert(#scans == 1 and #tasks == 0 and calls[2] == "focus 7 30")
+
+    reset()
+    apps = helium()
+    rows = { row(1, "Home - Helium - Personal"), row(2, "Docs - Helium - Work") }
+    openOrFocusWindow.track(personal)
+    openOrFocusWindow.track(work)
+    openOrFocusWindow(work)
+    assert(#scans == 1 and calls[1] == "focus 7 2")
+
+    rows = { row(1, "Mail - Helium - Work") }
+    appear("net.imput.helium", "Mail - Helium - Work", 1, "windowCreated")
+    openOrFocusWindow(work)
+    assert(#scans == 1 and #tasks == 0 and calls[2] == "focus 7 1")
+    openOrFocusWindow(personal)
+    assert(#scans == 2 and #tasks == 1 and #calls == 2)
   end
 )
 check("launch rejects non-standard and other-profile windows and settles before tracker", function()
@@ -707,6 +723,26 @@ check("launch rejects non-standard and other-profile windows and settles before 
   assert(#scans == 1 and #tasks == 1 and calls[3] == "focus 7 40")
   openOrFocusWindow(personal)
   assert(#scans == 1 and calls[4] == "focus 7 1")
+
+  reset()
+  apps = helium()
+  rows = { row(1, "Home - Helium - Personal") }
+  openOrFocusWindow.track(personal)
+  openOrFocusWindow.track(work)
+  openOrFocusWindow(personal)
+  assert(#scans == 1 and calls[1] == "focus 7 1")
+
+  rows = {}
+  openOrFocusWindow(work)
+  assert(#scans == 2 and #tasks == 1)
+
+  rows = { row(1, "New Tab - Helium - Work") }
+  appear("net.imput.helium", "New Tab - Helium - Work", 1, "windowCreated", 7, { reverse = true })
+  assert(calls[2] == "focus 7 1")
+  openOrFocusWindow(work)
+  assert(#scans == 2 and #tasks == 1 and calls[3] == "focus 7 1")
+  openOrFocusWindow(personal)
+  assert(#scans == 3 and #tasks == 2 and #calls == 3)
 end)
 check("non-identity profile preserves cached title across empty title updates", function()
   local localTerminal = { bundleId = "com.mitchellh.ghostty", match = "local" }
