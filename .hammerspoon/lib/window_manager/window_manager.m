@@ -44,6 +44,7 @@ static _Atomic uint64_t focusGeneration = 0;
 extern AXError _AXUIElementGetWindow(AXUIElementRef element, CGWindowID *windowID);
 typedef void (*SLSNotifyProc)(uint32_t type, void *data, size_t dataLength, void *userData, int cid);
 static AXUIElementRef (*remoteElement)(CFDataRef token);
+static AXError (*getElementData)(AXUIElementRef element, CFDataRef *data, uint32_t *magic);
 static CGError (*setFront)(ProcessSerialNumber *process, CGWindowID windowID, uint32_t mode);
 static CGError (*postRecord)(ProcessSerialNumber *process, uint8_t *bytes);
 static CFArrayRef (*copySpaces)(int connection, int mask, CFArrayRef windows);
@@ -166,6 +167,23 @@ static void screenUnlocked(CFNotificationCenterRef center, void *observer, CFNot
   clearAbsent();
 }
 
+static BOOL elementIDOf(AXUIElementRef element, uint64_t *outID) {
+  if (!element) return NO;
+  CFDataRef data = NULL;
+  uint32_t magic = 0;
+  if (getElementData(element, &data, &magic) != kAXErrorSuccess) return NO;
+  if (!data || magic != 0x636f636f || CFDataGetLength(data) != (CFIndex)sizeof(uint64_t)) return NO;
+  memcpy(outID, CFDataGetBytePtr(data), sizeof(uint64_t));
+  return YES;
+}
+
+static BOOL axValueError(id value, AXError *outError) {
+  CFTypeRef ref = (__bridge CFTypeRef)value;
+  if (!ref || CFGetTypeID(ref) != AXValueGetTypeID()) return NO;
+  if (AXValueGetType((AXValueRef)ref) != kAXValueAXErrorType) return NO;
+  return AXValueGetValue((AXValueRef)ref, kAXValueAXErrorType, outError);
+}
+
 // Windows on other Spaces aren't in AXWindows; unseen ids are searched once by remote token.
 static NSDictionary<NSNumber *, id> *resolve(pid_t pid, NSSet<NSNumber *> *wanted, NSSet<NSNumber *> *searchable) {
   NSMutableDictionary<NSNumber *, id> *cache;
@@ -177,6 +195,7 @@ static NSDictionary<NSNumber *, id> *resolve(pid_t pid, NSSet<NSNumber *> *wante
     skipped = absent[pidKey] ?: (absent[pidKey] = [NSMutableSet set]);
     scanLock = scans[pidKey] ?: (scans[pidKey] = [NSObject new]);
   }
+
   NSMutableDictionary<NSNumber *, id> *resolved = [NSMutableDictionary dictionary];
   NSMutableSet<NSNumber *> *missing = [wanted mutableCopy], *unlisted = [wanted mutableCopy];
   [unlisted minusSet:searchable];
@@ -195,21 +214,44 @@ static NSDictionary<NSNumber *, id> *resolve(pid_t pid, NSSet<NSNumber *> *wante
   // AXWindows is rechecked every time: a window can gain its element after a search missed it.
   NSMutableDictionary<NSNumber *, id> *discovered = [NSMutableDictionary dictionary];
   AXUIElementRef app = application(pid);
-  CFTypeRef axValue = NULL;
-  AXError axStatus = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute, &axValue);
-  BOOL axHealthy = (axStatus == kAXErrorSuccess || axStatus == kAXErrorNoValue
-    || axStatus == kAXErrorAttributeUnsupported);
-  NSArray *axList = (axStatus == kAXErrorSuccess && axValue) ? CFBridgingRelease(axValue) : nil;
-  if (axStatus != kAXErrorSuccess && axValue) CFRelease(axValue);
-  for (id element in [axList isKindOfClass:NSArray.class] ? axList : @[]) {
-    CGWindowID windowID = 0;
-    if (_AXUIElementGetWindow((__bridge AXUIElementRef)element, &windowID) != kAXErrorSuccess) continue;
-    AXUIElementSetMessagingTimeout((__bridge AXUIElementRef)element, 1.0);
-    discovered[@(windowID)] = element;
-    [missing removeObject:@(windowID)];
-    [unlisted removeObject:@(windowID)];
-  }
+  NSArray *appAttributes = @[ (id)kAXWindowsAttribute, (id)kAXFocusedWindowAttribute,
+    (id)kAXMainWindowAttribute ];
+  CFArrayRef copiedValues = NULL;
+  AXError batchStatus = AXUIElementCopyMultipleAttributeValues(app, (__bridge CFArrayRef)appAttributes,
+    0, &copiedValues);
+  NSArray *values = (batchStatus == kAXErrorSuccess && copiedValues)
+    ? CFBridgingRelease(copiedValues) : nil;
+  if (batchStatus != kAXErrorSuccess && copiedValues) CFRelease(copiedValues);
   CFRelease(app);
+
+  BOOL axHealthy = NO;
+  if ([values isKindOfClass:NSArray.class] && values.count == appAttributes.count) {
+    void (^harvest)(id) = ^(id candidate) {
+      if (!candidate || CFGetTypeID((__bridge CFTypeRef)candidate) != AXUIElementGetTypeID()) return;
+      AXUIElementRef element = (__bridge AXUIElementRef)candidate;
+      AXUIElementSetMessagingTimeout(element, 1.0);
+      CGWindowID windowID = 0;
+      if (_AXUIElementGetWindow(element, &windowID) != kAXErrorSuccess) return;
+      if (!discovered[@(windowID)]) discovered[@(windowID)] = candidate;
+      [missing removeObject:@(windowID)];
+      [unlisted removeObject:@(windowID)];
+    };
+
+    id windowsValue = values[0];
+    AXError windowsError = kAXErrorSuccess;
+    if ([windowsValue isKindOfClass:NSArray.class]) {
+      axHealthy = YES;
+      for (id element in (NSArray *)windowsValue) {
+        harvest(element);
+      }
+    } else if (axValueError(windowsValue, &windowsError)
+      && (windowsError == kAXErrorNoValue || windowsError == kAXErrorAttributeUnsupported)) {
+      axHealthy = YES;
+    }
+
+    harvest(values[1]);
+    harvest(values[2]);
+  }
 
   @synchronized(cache) {
     [cache addEntriesFromDictionary:discovered];
@@ -232,6 +274,7 @@ static NSDictionary<NSNumber *, id> *resolve(pid_t pid, NSSet<NSNumber *> *wante
   if (!missing.count || !axHealthy || screenIsLocked()) return resolved;
 
   @synchronized(scanLock) {
+    uint64_t anchor = 0;
     @synchronized(cache) {
       for (NSNumber *windowID in [missing copy]) {
         id cached = cache[windowID];
@@ -241,43 +284,78 @@ static NSDictionary<NSNumber *, id> *resolve(pid_t pid, NSSet<NSNumber *> *wante
         }
       }
       [missing minusSet:skipped];
+      for (id cached in cache.allValues) {
+        uint64_t elementID = 0;
+        if (elementIDOf((__bridge AXUIElementRef)cached, &elementID) && elementID > anchor) {
+          anchor = elementID;
+        }
+      }
     }
     if (!missing.count || screenIsLocked()) return resolved;
 
-    uint8_t token[0x14] = { 0 };
+    CFMutableDataRef tokenData = CFDataCreateMutable(NULL, 0x14);
+    CFDataSetLength(tokenData, 0x14);
+    uint8_t *token = CFDataGetMutableBytePtr(tokenData);
+    memset(token, 0, 0x14);
     uint32_t magic = 0x636f636f;
     memcpy(token, &pid, sizeof pid);
     memcpy(token + 0x8, &magic, sizeof magic);
+
     NSMutableDictionary<NSNumber *, id> *found = [NSMutableDictionary dictionary];
     NSMutableSet<NSNumber *> *unread = [NSMutableSet set];
     BOOL scanAborted = NO;
-    for (uint64_t element = 0; element < 0x7fff && missing.count; element++) {
-      memcpy(token + 0xc, &element, sizeof element);
-      CFDataRef data = CFDataCreate(NULL, token, sizeof token);
-      AXUIElementRef candidate = remoteElement(data);
-      CFRelease(data);
-      if (!candidate) continue;
-      CGWindowID windowID = 0;
-      AXError widError = _AXUIElementGetWindow(candidate, &windowID);
-      if (widError == kAXErrorAPIDisabled || widError == kAXErrorCannotComplete) {
-        scanAborted = YES;
-        CFRelease(candidate);
-        break;
+    const uint64_t forwardLimit = 0x8000;
+    const uint64_t maxProbes = 0x20000;
+    uint64_t probes = 0;
+    uint64_t forward = 0, backward = 0;
+    while (missing.count && probes < maxProbes && !scanAborted) {
+      uint64_t targets[2];
+      size_t count = 0;
+      if ((forward <= forwardLimit || backward >= anchor) && anchor <= UINT64_MAX - forward) {
+        targets[count++] = anchor + forward++;
       }
-      if (widError == kAXErrorSuccess && [missing containsObject:@(windowID)]) {
+      if (backward < anchor) {
+        targets[count++] = anchor - (++backward);
+      }
+      if (!count) break;
+      for (size_t index = 0; index < count && missing.count && probes < maxProbes; index++) {
+        uint64_t elementID = targets[index];
+        probes++;
+        memcpy(token + 0xc, &elementID, sizeof elementID);
+        AXUIElementRef candidate = remoteElement(tokenData);
+        if (!candidate) continue;
         AXUIElementSetMessagingTimeout(candidate, 1.0);
-        // Menu bars report their window's id too.
-        CFTypeRef role = NULL;
-        if (AXUIElementCopyAttributeValue(candidate, kAXRoleAttribute, &role) != kAXErrorSuccess) {
-          [unread addObject:@(windowID)];
-        } else if (CFEqual(role, kAXWindowRole)) {
-          found[@(windowID)] = (__bridge id)candidate;
-          [missing removeObject:@(windowID)];
+        CGWindowID windowID = 0;
+        AXError widError = _AXUIElementGetWindow(candidate, &windowID);
+        if (widError == kAXErrorAPIDisabled || widError == kAXErrorCannotComplete
+          || widError == kAXErrorFailure) {
+          scanAborted = YES;
+          CFRelease(candidate);
+          break;
         }
-        if (role) CFRelease(role);
+        if (widError == kAXErrorSuccess && [missing containsObject:@(windowID)]) {
+          // Menu bars report their window's id too.
+          CFTypeRef role = NULL;
+          AXError roleError = AXUIElementCopyAttributeValue(candidate, kAXRoleAttribute, &role);
+          if (roleError == kAXErrorAPIDisabled || roleError == kAXErrorCannotComplete
+            || roleError == kAXErrorFailure) {
+            scanAborted = YES;
+            if (role) CFRelease(role);
+            CFRelease(candidate);
+            break;
+          }
+          if (roleError != kAXErrorSuccess) {
+            [unread addObject:@(windowID)];
+          } else if (role && CFEqual(role, kAXWindowRole)) {
+            found[@(windowID)] = (__bridge id)candidate;
+            [missing removeObject:@(windowID)];
+          }
+          if (role) CFRelease(role);
+        }
+        CFRelease(candidate);
       }
-      CFRelease(candidate);
     }
+    CFRelease(tokenData);
     @synchronized(cache) {
       [cache addEntriesFromDictionary:found];
       [resolved addEntriesFromDictionary:found];
@@ -746,13 +824,27 @@ static int windows(lua_State *state) {
         CGWindowID windowID = key.unsignedIntValue;
         // Missing attributes come back as AXValue errors.
         CFArrayRef copied = NULL;
-        AXUIElementCopyMultipleAttributeValues(element, (__bridge CFArrayRef)names, 0, &copied);
-        NSMutableArray *values = [CFBridgingRelease(copied) mutableCopy];
+        AXError readStatus = AXUIElementCopyMultipleAttributeValues(element, (__bridge CFArrayRef)names,
+          0, &copied);
+        NSMutableArray *values = (readStatus == kAXErrorSuccess && copied)
+          ? [CFBridgingRelease(copied) mutableCopy] : nil;
+        if (readStatus != kAXErrorSuccess && copied) CFRelease(copied);
+        BOOL invalidElement = (readStatus == kAXErrorInvalidUIElement);
         for (NSUInteger index = 0; index < values.count; index++) {
-          if (CFGetTypeID((__bridge CFTypeRef)values[index]) == AXValueGetTypeID()) values[index] = NSNull.null;
+          if (CFGetTypeID((__bridge CFTypeRef)values[index]) == AXValueGetTypeID()) {
+            AXError attributeError = kAXErrorSuccess;
+            if (axValueError(values[index], &attributeError)
+              && attributeError == kAXErrorInvalidUIElement) {
+              invalidElement = YES;
+            }
+            values[index] = NSNull.null;
+          }
+        }
+        if (invalidElement) {
+          forget(pid, windowID);
+          continue;
         }
         if (values.count != names.count || values[0] == NSNull.null) {
-          forget(pid, windowID);
           continue;
         }
         id parent = values[4];
@@ -1035,7 +1127,8 @@ int luaopen_window_manager(lua_State *state) {
     void *services = dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_NOW);
     if (!skyLight || !services) return luaL_error(state, "SkyLight unavailable");
     const char *names[] = { "SLSMainConnectionID", "_SLPSSetFrontProcessWithOptions", "SLPSPostEventRecordTo",
-      "SLSCopySpacesForWindows", "_AXUIElementCreateWithRemoteToken", "SLSWindowQueryWindows",
+      "SLSCopySpacesForWindows", "_AXUIElementCreateWithRemoteToken", "_AXUIElementGetData",
+      "SLSWindowQueryWindows",
       "SLSWindowQueryResultCopyWindows", "SLSWindowIteratorAdvance", "SLSWindowIteratorGetWindowID",
       "SLSWindowIteratorGetParentID", "SLSWindowIteratorGetPID", "SLSWindowIteratorGetLevel",
       "SLSWindowIteratorGetTags", "SLSWindowIteratorGetAttributes",
@@ -1044,7 +1137,7 @@ int luaopen_window_manager(lua_State *state) {
       "SLSGetWindowBounds", "SLSGetWindowLevel", "SLSGetWindowOwner", "SLSConnectionGetPID" };
     void *found[sizeof names / sizeof *names];
     for (size_t index = 0; index < sizeof names / sizeof *names; index++) {
-      found[index] = dlsym(index == 4 ? services : skyLight, names[index]);
+      found[index] = dlsym((index == 4 || index == 5) ? services : skyLight, names[index]);
       if (!found[index]) return luaL_error(state, "%s unavailable", names[index]);
     }
     // Published only once every symbol resolved, so a failed load fails again on reload.
@@ -1053,23 +1146,24 @@ int luaopen_window_manager(lua_State *state) {
     postRecord = found[2];
     copySpaces = found[3];
     remoteElement = found[4];
-    queryWindows = found[5];
-    copyIterator = found[6];
-    advance = found[7];
-    windowOf = found[8];
-    parentOf = found[9];
-    pidOf = found[10];
-    levelOf = found[11];
-    tagsOf = found[12];
-    attributesOf = found[13];
-    copyDisplaySpaces = found[14];
-    copySpaceWindows = found[15];
-    registerNotify = found[16];
-    removeNotify = found[17];
-    windowBounds = found[18];
-    windowLevel = found[19];
-    windowOwner = found[20];
-    connectionPID = found[21];
+    getElementData = found[5];
+    queryWindows = found[6];
+    copyIterator = found[7];
+    advance = found[8];
+    windowOf = found[9];
+    parentOf = found[10];
+    pidOf = found[11];
+    levelOf = found[12];
+    tagsOf = found[13];
+    attributesOf = found[14];
+    copyDisplaySpaces = found[15];
+    copySpaceWindows = found[16];
+    registerNotify = found[17];
+    removeNotify = found[18];
+    windowBounds = found[19];
+    windowLevel = found[20];
+    windowOwner = found[21];
+    connectionPID = found[22];
     frontQueue = dispatch_queue_create("window_manager.front", dispatch_queue_attr_make_with_qos_class(
       DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0));
     queues = [NSMutableDictionary dictionary];

@@ -2,7 +2,9 @@
 local root = assert(arg[1], "pass a lib directory")
 local tasks, errors, calls, reportRaises = {}, {}, {}, false
 local apps, rows, failure, filters, timers = {}, {}, nil, {}, {}
+local filterStates, filterApps = {}, {}
 local scans, scanArgs, pendingScans, focusLive, focusSpaces, deferScans = {}, {}, {}, {}, {}, false
+local pendingFocus, deferFocus = {}, false
 local mainWindowCalls, allWindowsCalls = 0, 0
 local moves = {}
 local environment = setmetatable({
@@ -89,6 +91,12 @@ local modules = {
     windowMinimized = "windowMinimized",
     windowUnminimized = "windowUnminimized",
     windowFocused = "windowFocused",
+    statesOf = function(pid)
+      return filterStates[pid] or {}
+    end,
+    applicationOf = function(id)
+      return filterApps[id]
+    end,
     new = function(predicate)
       local filter = { predicate = predicate, callbacks = {} }
       function filter:subscribe(events, callback)
@@ -125,6 +133,10 @@ local modules = {
       calls[#calls + 1] = "focus " .. pid .. " " .. id .. (minimized and " minimized" or "")
       focusLive[#focusLive + 1] = live
       focusSpaces[#focusSpaces + 1] = space
+      if deferFocus then
+        pendingFocus[#pendingFocus + 1] = done
+        return
+      end
       done(not failure, failure)
     end,
   },
@@ -144,7 +156,9 @@ local personal = chromium.window({ bundleID = "net.imput.helium", profile = "Per
 local passed = 0
 local function reset()
   tasks, errors, calls, apps, rows, failure, filters, timers = {}, {}, {}, {}, {}, nil, {}, {}
+  filterStates, filterApps = {}, {}
   scans, scanArgs, pendingScans, focusLive, focusSpaces, deferScans = {}, {}, {}, {}, {}, false
+  pendingFocus, deferFocus = {}, false
   mainWindowCalls, allWindowsCalls = 0, 0
   moves = {}
   modules["lib.window_manager"].native = nil
@@ -194,7 +208,7 @@ local forbiddenWindow = setmetatable({}, {
 })
 ---@param event? string
 ---@param pid? integer
----@param options? { standard?: boolean, minimized?: boolean }
+---@param options? { standard?: boolean, minimized?: boolean, reverse?: boolean }
 local function appear(bundleId, title, id, event, pid, options)
   event = event or "windowCreated"
   options = options or {}
@@ -210,7 +224,15 @@ local function appear(bundleId, title, id, event, pid, options)
     title = title,
     minimized = options.minimized or event == "windowMinimized",
   }
-  for _, filter in ipairs(filters) do
+  filterApps[id] = app
+  filterStates[state.pid] = filterStates[state.pid] or {}
+  filterStates[state.pid][id] = state
+  local first, last, step = 1, #filters, 1
+  if options.reverse then
+    first, last, step = #filters, 1, -1
+  end
+  for index = first, last, step do
+    local filter = filters[index]
     local callback = filter.callbacks[event]
     if
       not filter.deleted
@@ -223,6 +245,10 @@ local function appear(bundleId, title, id, event, pid, options)
 end
 ---@param id integer
 local function destroy(id)
+  filterApps[id] = nil
+  for _, states in pairs(filterStates) do
+    states[id] = nil
+  end
   for _, filter in ipairs(filters) do
     local callback = filter.callbacks.windowDestroyed
     if not filter.deleted and callback then
@@ -505,17 +531,29 @@ check("forwards resolved space and keeps cache on transient focus failures", fun
   openOrFocusWindow(work)
   assert(#errors == 1 and #scans == 0 and focusSpaces[2] == 4)
 
-  failure = nil
-  openOrFocusWindow(work)
-  assert(#scans == 0, "transient failure keeps cached window")
-
   failure = "window unavailable"
   openOrFocusWindow(work)
   assert(#errors == 2 and #scans == 0)
-
+  appear("net.imput.helium", "Find in page\n    Plan", 1, "windowTitleChanged")
   failure = nil
   openOrFocusWindow(work)
-  assert(#scans == 1, "window unavailable evicts cached window")
+  assert(#scans == 0 and calls[4] == "focus 7 1", "transient window unavailable keeps sticky entry")
+
+  deferFocus = true
+  openOrFocusWindow(work)
+  rows = {}
+  pendingFocus[1](false, "window unavailable")
+  deferFocus = false
+  rows = { row(1, "Plan - Helium - Work", { space = 4 }) }
+  openOrFocusWindow(work)
+  assert(#errors == 3 and #scans == 1, "gone window unavailable evicts cached window")
+
+  appear("net.imput.helium", "Plan - Helium - Work", 1, "windowFocused")
+  failure = "process unavailable"
+  openOrFocusWindow(work)
+  failure = nil
+  openOrFocusWindow(work)
+  assert(#errors == 4 and #scans == 2, "process unavailable evicts cached window")
 end)
 check("a launched window moves to its profile's Space before focus, else reports", function()
   local slack = { bundleId = "com.tinyspeck.slackmacgap", space = 2 }
@@ -542,5 +580,169 @@ check("a launched window moves to its profile's Space before focus, else reports
   appear("com.tinyspeck.slackmacgap", "Slack", 6)
   assert(#calls == 3, table.concat(calls, ", "))
   assert(#errors == 2 and errors[2]:find("Space 3 does not exist", 1, true), errors[2])
+end)
+check("sticky identity survives corrupted titles, rejects theft, and clears on close", function()
+  apps = helium()
+  rows = { row(1, "Beszel - Helium - Personal") }
+  appear("net.imput.helium", "Beszel - Helium - Personal", 1, "windowCreated")
+  openOrFocusWindow(personal)
+  assert(#scans == 0 and #tasks == 0 and calls[1] == "focus 7 1")
+
+  appear("net.imput.helium", "Find in page\n    All Systems / Beszel", 1, "windowTitleChanged")
+  openOrFocusWindow(personal)
+  assert(#scans == 0 and #tasks == 0 and calls[2] == "focus 7 1")
+  appear("net.imput.helium", "", 1, "windowTitleChanged")
+  openOrFocusWindow(personal)
+  assert(#scans == 0 and #tasks == 0 and calls[3] == "focus 7 1")
+
+  rows = { row(1, "Hijack - Helium - Work") }
+  appear("net.imput.helium", "Hijack - Helium - Work", 1, "windowTitleChanged")
+  openOrFocusWindow(work)
+  assert(#scans == 1 and #tasks == 1 and #calls == 3)
+  openOrFocusWindow(personal)
+  assert(#scans == 1 and calls[4] == "focus 7 1")
+
+  destroy(1)
+  rows = { row(1, "Reused - Helium - Work") }
+  openOrFocusWindow(personal)
+  assert(#scans == 2 and #tasks == 2 and #calls == 4)
+  openOrFocusWindow(work)
+  assert(#scans == 3 and calls[5] == "focus 7 1")
+end)
+check("eager tracking requires identity and seeds from statesOf", function()
+  assert(not pcall(openOrFocusWindow.track, { bundleId = "net.imput.helium" }))
+
+  apps = helium()
+  filterStates[7] = {
+    [10] = {
+      id = 10,
+      pid = 7,
+      standard = true,
+      title = "Mail - Helium - Personal",
+      minimized = false,
+    },
+  }
+  rows = { row(10, "Find in page\n    All Systems / Beszel") }
+  openOrFocusWindow.track(personal)
+  openOrFocusWindow.track(work)
+  assert(mainWindowCalls == 0 and allWindowsCalls == 0)
+  appear("net.imput.helium", "Find in page\n    All Systems / Beszel", 10, "windowTitleChanged")
+  openOrFocusWindow(personal)
+  assert(
+    #scans == 0
+      and #tasks == 0
+      and mainWindowCalls == 0
+      and allWindowsCalls == 0
+      and calls[1] == "focus 7 10"
+  )
+
+  rows[2] = row(20, "Find in page\n    Docs")
+  appear("net.imput.helium", "Docs - Helium - Work", 20, "windowCreated")
+  appear("net.imput.helium", "Find in page\n    Docs", 20, "windowTitleChanged")
+  openOrFocusWindow(work)
+  assert(#scans == 0 and #tasks == 0 and calls[2] == "focus 7 20")
+end)
+check("chromium rejects multiline FindBar titles from matching a profile", function()
+  apps = helium()
+  rows = { row(25, "Find in page\n    Roadmap - Work") }
+  openOrFocusWindow.track(personal)
+  openOrFocusWindow.track(work)
+
+  appear("net.imput.helium", "Find in page\n    Roadmap - Work", 25, "windowCreated")
+  openOrFocusWindow(work)
+  assert(#scans == 1 and #tasks == 1 and #calls == 0)
+
+  rows[1] = row(25, "Roadmap - Helium - Personal")
+  appear("net.imput.helium", "Roadmap - Helium - Personal", 25, "windowTitleChanged")
+  openOrFocusWindow(personal)
+  assert(#scans == 1 and #tasks == 1 and calls[1] == "focus 7 25")
+end)
+check("off-Space scan locks sibling tracked profiles before their first switch", function()
+  apps = helium()
+  rows = { row(1, "Home - Helium - Personal"), row(2, "Mail - Helium - Work") }
+  openOrFocusWindow.track(personal)
+  openOrFocusWindow.track(work)
+  openOrFocusWindow(work)
+  assert(#scans == 1 and calls[1] == "focus 7 2")
+
+  rows[1] = row(1, "Find in page\n    Home")
+  appear("net.imput.helium", "Find in page\n    Home", 1, "windowTitleChanged")
+  openOrFocusWindow(personal)
+  assert(#scans == 1 and #tasks == 0 and calls[2] == "focus 7 1")
+end)
+check(
+  "scan-discovered sticky identity survives a later windowCreated with a corrupted title",
+  function()
+    apps = helium()
+    rows = { row(30, "Home - Helium - Personal") }
+    openOrFocusWindow(personal)
+    assert(#scans == 1 and calls[1] == "focus 7 30")
+    rows[1] = row(30, "Find in page\n    Home")
+    appear("net.imput.helium", "Find in page\n    Home", 30, "windowCreated")
+    openOrFocusWindow(personal)
+    assert(#scans == 1 and #tasks == 0 and calls[2] == "focus 7 30")
+  end
+)
+check("launch rejects non-standard and other-profile windows and settles before tracker", function()
+  apps = helium()
+  rows = { row(1, "Home - Helium - Personal") }
+  appear("net.imput.helium", "Home - Helium - Personal", 1, "windowCreated")
+  openOrFocusWindow(personal)
+  assert(calls[1] == "focus 7 1")
+
+  openOrFocusWindow(work)
+  assert(#scans == 1 and #tasks == 1)
+
+  appear("net.imput.helium", "Hijack - Helium - Work", 1, "windowTitleChanged")
+  appear("net.imput.helium", "Dialog - Helium - Work", 39, "windowCreated", 7, { standard = false })
+  assert(#calls == 1)
+
+  rows[2] = row(40, "New Tab - Helium - Work")
+  appear("net.imput.helium", "New Tab - Helium - Work", 40, "windowCreated", 7, { reverse = true })
+  assert(calls[2] == "focus 7 40")
+
+  rows[2] = row(40, "Find in page\n    New Tab")
+  appear("net.imput.helium", "Find in page\n    New Tab", 40, "windowTitleChanged")
+  openOrFocusWindow(work)
+  assert(#scans == 1 and #tasks == 1 and calls[3] == "focus 7 40")
+  openOrFocusWindow(personal)
+  assert(#scans == 1 and calls[4] == "focus 7 1")
+end)
+check("non-identity profile preserves cached title across empty title updates", function()
+  local localTerminal = { bundleId = "com.mitchellh.ghostty", match = "local" }
+  local remoteTerminal = { bundleId = "com.mitchellh.ghostty", match = "remote" }
+  apps = helium()
+  rows = { row(60, ""), row(61, "remote") }
+
+  appear("com.mitchellh.ghostty", "local", 60, "windowCreated")
+  appear("com.mitchellh.ghostty", "", 60, "windowTitleChanged")
+  openOrFocusWindow(localTerminal)
+  assert(#scans == 0 and #tasks == 0 and calls[1] == "focus 7 60")
+
+  openOrFocusWindow({ bundleId = "com.mitchellh.ghostty", match = "other" })
+  openOrFocusWindow(localTerminal)
+  assert(#scans == 1 and calls[2] == "focus 7 60")
+
+  openOrFocusWindow(remoteTerminal)
+  assert(#scans == 2 and calls[3] == "focus 7 61")
+  rows[2] = row(61, "")
+  appear("com.mitchellh.ghostty", "", 61, "windowCreated")
+  openOrFocusWindow(remoteTerminal)
+  assert(#scans == 2 and #tasks == 1 and calls[4] == "focus 7 61")
+end)
+check("windowFocused heals an empty cached title without overwriting a non-empty one", function()
+  local ghostty = { bundleId = "com.mitchellh.ghostty", match = "local" }
+  apps = helium(nil, nil, 9)
+  rows = { row(51, "", { pid = 9 }) }
+  openOrFocusWindow(ghostty)
+  assert(#scans == 1 and #tasks == 1 and #calls == 0)
+
+  appear("com.mitchellh.ghostty", "local", 51, "windowFocused", 9)
+  openOrFocusWindow(ghostty)
+  assert(#scans == 1 and #tasks == 1 and calls[1] == "focus 9 51")
+
+  appear("com.mitchellh.ghostty", "stale", 51, "windowFocused", 9)
+  openOrFocusWindow(ghostty)
+  assert(#scans == 1 and #tasks == 1 and calls[2] == "focus 9 51")
 end)
 print("RESULT " .. passed .. " passed, 0 failed")

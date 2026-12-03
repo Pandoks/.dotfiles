@@ -3,6 +3,8 @@ local openOrFocusWindow = require("window_profiles")
 
 local personal = chromium.window({ bundleID = "net.imput.helium", profile = "Personal" })
 local work = chromium.window({ bundleID = "net.imput.helium", profile = "Work" })
+openOrFocusWindow.track(personal)
+openOrFocusWindow.track(work)
 
 NeedsToBeHiddenPids = {}
 ApplicationWatcher = hs.application.watcher.new(function(_, event, application)

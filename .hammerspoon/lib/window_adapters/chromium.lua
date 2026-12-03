@@ -133,7 +133,11 @@ function chromium.window(profile)
   local suffix = " - " .. profile.profile
   return {
     bundleId = profile.bundleID,
+    identity = profile.profile,
     match = function(title)
+      if title:find("\n", 1, true) then
+        return false
+      end
       -- Audible windows end in 🔊 or 🔇
       title = title:gsub(" 🔊$", ""):gsub(" 🔇$", "")
       return title:sub(-#suffix) == suffix
