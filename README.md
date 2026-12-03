@@ -165,18 +165,15 @@ sudo brew services start tailscale      # macOS
 sudo tailscale up
 ```
 
-The OpenCode server listens on `127.0.0.1:4096` and stays off until it has a password. Save one,
-start the service, and publish it to the tailnet:
+Bootstrap installs the T3 Code service, creates the OpenCode server password, and publishes both
+servers with Tailscale Serve once the machine is on the tailnet. To finish a new machine:
 
-```sh
-(umask 077; openssl rand -base64 32 > "$HOME/.config/opencode/server-password")
-systemctl --user restart dev.mise.opencode              # Linux
-launchctl kickstart -k "gui/$(id -u)/dev.mise.opencode" # macOS
-sudo tailscale serve --bg --https=4096 http://127.0.0.1:4096
-```
-
-Connect with `opencode --server https://HOST.TAILNET.ts.net:4096` and that password in
-`OPENCODE_PASSWORD`; other clients use Basic auth with the username `opencode`.
+1. Run `sudo -v && mise bootstrap --yes` again after `tailscale up`; `tailscale serve` needs sudo.
+2. Allow the machine's ports 443 (T3 Code) and 4096 (OpenCode) in the tailnet ACLs.
+3. Pair each T3 Code client with a code from `t3 pair`.
+4. Connect OpenCode clients to `https://HOST.TAILNET.ts.net:4096` with the password in
+   `~/.config/opencode/server-password`: `OPENCODE_PASSWORD=... opencode --server URL`, or Basic
+   auth with the username `opencode`.
 
 On macOS, turn on **When switching to an application, switch to a Space with open windows for the
 application** under **System Settings → Desktop & Dock → Mission Control**; the Hammerspoon Dock

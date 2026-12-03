@@ -36,6 +36,25 @@ go = "latest"
 [settings]
 minimum_release_age_excludes = ["github:pingdotgg/t3code", "claude-code", "codex", "npm:@moonshot-ai/kimi-code", "opencode", "grok", "antigravity-cli"]
 
+[tasks.bootstrap]
+run = '''
+t3 status --json | jq -e .service.installed >/dev/null || t3 up --yes --lan --no-connect
+
+password_file="$HOME/.config/opencode/server-password"
+if [ ! -e "$password_file" ]; then
+  (umask 077 && head -c 32 /dev/urandom | base64 > "$password_file")
+  case "$(uname -s)" in
+    Darwin) launchctl kickstart -k "gui/$(id -u)/dev.mise.opencode" ;;
+    Linux) systemctl --user restart dev.mise.opencode ;;
+  esac
+fi
+
+tailscale status >/dev/null 2>&1 || exit 0
+serve_status="$(tailscale serve status --json)"
+echo "$serve_status" | jq -e '.TCP["443"]' >/dev/null || sudo tailscale serve --bg --https=443 http://127.0.0.1:3773
+echo "$serve_status" | jq -e '.TCP["4096"]' >/dev/null || sudo tailscale serve --bg --https=4096 http://127.0.0.1:4096
+'''
+
 [bootstrap.repos]
 "~/.oh-my-zsh" = { url = "https://github.com/ohmyzsh/ohmyzsh.git" }
 "~/.oh-my-zsh/custom/themes/powerlevel10k" = { url = "https://github.com/romkatv/powerlevel10k.git" }
