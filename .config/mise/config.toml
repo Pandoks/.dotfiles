@@ -36,16 +36,6 @@ go = "latest"
 [settings]
 minimum_release_age_excludes = ["github:pingdotgg/t3code", "claude-code", "codex", "npm:@moonshot-ai/kimi-code", "opencode", "grok", "antigravity-cli"]
 
-[tasks.bootstrap]
-run = '''
-t3 status --json | jq -e .service.installed >/dev/null || t3 up --yes --lan --no-connect
-
-tailscale status >/dev/null 2>&1 || exit 0
-serve_status="$(tailscale serve status --json)"
-echo "$serve_status" | jq -e '.TCP["443"]' >/dev/null || sudo tailscale serve --bg --https=443 http://127.0.0.1:3773
-echo "$serve_status" | jq -e '.TCP["4096"]' >/dev/null || sudo tailscale serve --bg --https=4096 http://127.0.0.1:4096
-'''
-
 [bootstrap.repos]
 "~/.oh-my-zsh" = { url = "https://github.com/ohmyzsh/ohmyzsh.git" }
 "~/.oh-my-zsh/custom/themes/powerlevel10k" = { url = "https://github.com/romkatv/powerlevel10k.git" }
@@ -54,13 +44,6 @@ echo "$serve_status" | jq -e '.TCP["4096"]' >/dev/null || sudo tailscale serve -
 
 [bootstrap.user]
 login_shell = "/bin/zsh"
-
-# Runs before the OpenCode LaunchAgent or systemd unit loads, so it starts with a password
-[bootstrap.hooks.post-dotfiles]
-run = '''
-password_file="$HOME/.config/opencode/server-password"
-[ -s "$password_file" ] || (umask 077 && rm -f "$password_file" && head -c 32 /dev/urandom | base64 > "$password_file")
-'''
 
 [bootstrap.hooks.post-tools]
 run = '''

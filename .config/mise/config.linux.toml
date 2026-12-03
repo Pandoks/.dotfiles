@@ -103,14 +103,3 @@ restart = "on-failure"
 restart_sec = "10"
 wanted_by = ["default.target"]
 start = true
-
-[bootstrap.linux.systemd.units.opencode]
-description = "OpenCode Server"
-after = ["network.target"]
-type = "simple"
-working_directory = "~"
-exec_start = "/bin/sh -c '[ -s %h/.config/opencode/server-password ] || exit 0; OPENCODE_PASSWORD=\"$$(cat %h/.config/opencode/server-password)\" exec mise exec -- opencode serve --hostname 127.0.0.1 --port 4096'"
-restart = "on-failure"
-restart_sec = "10"
-wanted_by = ["default.target"]
-start = true
