@@ -62,6 +62,7 @@ spoons="$HOME/.hammerspoon/Spoons"
 mkdir -p "$spoons"
 for spoon in SpoonInstall EmmyLua; do
   test -d "$spoons/$spoon.spoon" || curl -fsSL "https://github.com/Hammerspoon/Spoons/raw/5c20bcecc380acff5f0f5df7a718c5679aaaf62a/Spoons/$spoon.spoon.zip" | bsdtar -xf - -C "$spoons"
+  test -d "$spoons/$spoon.spoon"
 done
 if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] && [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ]; then
   mise exec -- uv sync --locked --project "$HOME/.hammerspoon/dictation"
