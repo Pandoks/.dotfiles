@@ -725,8 +725,13 @@ function module.statesOf(pid)
 end
 
 ---@param id integer
+---@param pid? integer
 ---@return hs.application?
-function module.applicationOf(id)
+function module.applicationOf(id, pid)
+  if pid ~= nil then
+    local app = apps[pid]
+    return app and not app.failed and app.byId[id] and app.app or nil
+  end
   for _, app in pairs(apps) do
     if not app.failed and app.byId[id] then
       return app.app

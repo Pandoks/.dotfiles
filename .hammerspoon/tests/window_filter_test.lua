@@ -1345,6 +1345,16 @@ test(
     assert(#custom:getWindows() == 1 and seenApp == model.app)
     assert(model.module.applicationOf(100) == model.app)
     assert(model.module.applicationOf(999) == nil)
+    local other = setmetatable({
+      pid = function()
+        return 43
+      end,
+    }, { __index = model.app })
+    model.appCallback("Other", 1, other)
+    assert(model.module.applicationOf(100, 42) == model.app)
+    assert(model.module.applicationOf(100, 43) == other)
+    assert(model.module.applicationOf(100, 99) == nil)
+    assert(model.module.applicationOf(999, 42) == nil)
     custom:delete()
   end
 )
