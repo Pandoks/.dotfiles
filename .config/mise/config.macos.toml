@@ -83,6 +83,20 @@ keep_alive_on_failure = true
 stdout_path = "~/Library/Logs/beszel-agent.log"
 stderr_path = "~/Library/Logs/beszel-agent.log"
 
+[bootstrap.macos.launchd.agents.opencode]
+program = "/bin/sh"
+args = ["-c", '''
+password_file="$HOME/.config/opencode/server-password"
+[ -s "$password_file" ] || exit 0
+OPENCODE_PASSWORD="$(cat "$password_file")" exec mise exec -- opencode serve --hostname 127.0.0.1 --port 4096
+''']
+environment = { PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin" }
+working_directory = "~"
+run_at_load = true
+keep_alive_on_failure = true
+stdout_path = "~/Library/Logs/opencode.log"
+stderr_path = "~/Library/Logs/opencode.log"
+
 [dotfiles]
 "~/.zprofile" = "../../.zprofile"
 "~/.hammerspoon" = "../../.hammerspoon"

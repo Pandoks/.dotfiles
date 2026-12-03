@@ -165,6 +165,19 @@ sudo brew services start tailscale      # macOS
 sudo tailscale up
 ```
 
+The OpenCode server listens on `127.0.0.1:4096` and stays off until it has a password. Save one,
+start the service, and publish it to the tailnet:
+
+```sh
+(umask 077; openssl rand -base64 32 > "$HOME/.config/opencode/server-password")
+systemctl --user restart dev.mise.opencode              # Linux
+launchctl kickstart -k "gui/$(id -u)/dev.mise.opencode" # macOS
+sudo tailscale serve --bg --https=4096 http://127.0.0.1:4096
+```
+
+Connect with `opencode --server https://HOST.TAILNET.ts.net:4096` and that password in
+`OPENCODE_PASSWORD`; other clients use Basic auth with the username `opencode`.
+
 On macOS, turn on **When switching to an application, switch to a Space with open windows for the
 application** under **System Settings → Desktop & Dock → Mission Control**; the Hammerspoon Dock
 helper requires it for Dock clicks and app activations to reach the app's Space.
