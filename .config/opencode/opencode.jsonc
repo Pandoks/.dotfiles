@@ -1,0 +1,84 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "opencode/big-pickle",
+  "providers": {
+    "anthropic": {
+      "name": "Anthropic (CLIProxyAPI)",
+      "settings": {
+        "baseURL": "https://cliproxyapi.tailb2c81d.ts.net/v1"
+      }
+    },
+    "openai": {
+      "name": "OpenAI (CLIProxyAPI)",
+      "settings": {
+        "baseURL": "https://cliproxyapi.tailb2c81d.ts.net/v1"
+      }
+    },
+    "xai": {
+      "name": "xAI (CLIProxyAPI)",
+      "settings": {
+        "baseURL": "https://cliproxyapi.tailb2c81d.ts.net/v1"
+      }
+    },
+    "google": {
+      "name": "Google (CLIProxyAPI)",
+      // OpenCode tool calls fail on CLIProxyAPI's native Gemini route
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "https://cliproxyapi.tailb2c81d.ts.net/v1"
+      },
+      "models": {
+        "gemini-4-neon": {
+          "modelID": "gemini-4-neon-xhigh",
+          "capabilities": {
+            "reasoning": { "supported": true, "effort": ["low", "medium", "high", "xhigh"] }
+          }
+        },
+        "gemini-4-carbon": {
+          "modelID": "gemini-4-carbon-high",
+          "capabilities": {
+            "reasoning": { "supported": true, "effort": ["low", "medium", "high"] }
+          }
+        },
+        "gemini-4-hydrogen": {
+          "modelID": "gemini-4-hydrogen-xhigh",
+          "capabilities": {
+            "reasoning": { "supported": true, "effort": ["low", "medium", "high", "xhigh"] }
+          }
+        },
+        "gemini-3.5-flash-lite": {
+          "capabilities": {
+            "reasoning": { "supported": true, "effort": ["minimal", "low", "medium", "high"] }
+          }
+        },
+        "gemini-flash-lite-latest": { "modelID": "gemini-3.5-flash-lite" }
+      }
+    },
+    "cliproxyapi": {
+      "name": "OpenRouter (CLIProxyAPI)",
+      "canonical": "openrouter",
+      "settings": {
+        "baseURL": "https://cliproxyapi.tailb2c81d.ts.net/v1"
+      },
+      "models": {
+        "amazon/ergo-1.0": {},
+        "anthropic/claude-haiku-5.5": {},
+        "deepseek/deepseek-v4.1-flash-1017": {},
+        "google/gemini-4-neon": {},
+        "moonshotai/kimi-k3.1-pro": {},
+        "tencent/hy4": {},
+        "tencent/hy4-flash": {},
+        "z-ai/glm-5.3-flash": {},
+        "z-ai/glm-5.4": {}
+      }
+    }
+  },
+  "mcp": {
+    "servers": {
+      "mcphub": {
+        "type": "remote",
+        "url": "https://mcphub.tailb2c81d.ts.net/mcp"
+      }
+    }
+  }
+}
