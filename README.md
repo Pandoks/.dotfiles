@@ -239,7 +239,7 @@ launchctl kickstart -k "gui/$(id -u)/dev.mise.beszel-agent"   # macOS
    (optionally turn on **Skip Authentication** under **Settings → Routing**).
 3. Add upstream MCP servers — DCR providers (Notion, Linear, Figma, Cloudflare) work in one click;
    manual OAuth apps (Slack, Google) use callback `https://mcphub.<tailnet>.ts.net/oauth/callback`.
-4. Antigravity and Codex are pre-wired; for Claude Code, run once per machine:
+4. Antigravity, Codex, and OpenCode are pre-wired; for Claude Code, run once per machine:
 
 ```sh
 claude mcp add --transport http --scope user mcphub https://mcphub.<tailnet>.ts.net/mcp
