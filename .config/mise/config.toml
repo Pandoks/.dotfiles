@@ -107,6 +107,7 @@ done
 "~/.grok/AGENTS.md" = "../../AGENTS.md"
 
 "~/.config/opencode/AGENTS.md" = "../../AGENTS.md"
+"~/.config/opencode/opencode.jsonc" = "../opencode/opencode.jsonc"
 
 "~/.gemini/AGENTS.md" = "../../AGENTS.md"
 "~/.gemini/config/mcp_config.json" = "../../.gemini/config/mcp_config.json"
