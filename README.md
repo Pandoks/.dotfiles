@@ -235,8 +235,10 @@ launchctl kickstart -k "gui/$(id -u)/dev.mise.beszel-agent"   # macOS
 
 1. Grab the first-boot `admin` password from `sudo docker logs hub-mcphub-1` and sign in at
    `https://mcphub.<tailnet>.ts.net`.
-2. Turn off **Enable Bearer Authentication** under **Settings → Bearer authentication keys**
-   (optionally turn on **Skip Authentication** under **Settings → Routing**).
+2. Turn off **Enable Bearer Authentication** under **Settings → Bearer authentication keys** and
+   **Enable OAuth Server** under **Settings → OAuth Server** (otherwise clients still prompt for
+   OAuth sign-in, which loops if you also turn on **Skip Authentication** under **Settings →
+   Routing**).
 3. Add upstream MCP servers — DCR providers (Notion, Linear, Figma, Cloudflare) work in one click;
    manual OAuth apps (Slack, Google) use callback `https://mcphub.<tailnet>.ts.net/oauth/callback`.
 4. Antigravity, Codex, and OpenCode are pre-wired; for Claude Code, run once per machine:
