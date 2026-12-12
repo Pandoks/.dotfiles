@@ -52,7 +52,7 @@ press_and_hold = false
 # Installs that mise can't handle itself
 [bootstrap.hooks.post-packages]
 run = '''
-for cask in logi-options+ raycast; do
+for cask in logi-options+ raycast blender; do
   brew list --cask "$cask" &>/dev/null || brew install --cask "$cask"
 done
 '''
