@@ -35,6 +35,7 @@
 "brew-cask:libreoffice" = "latest"
 "brew-cask:android-studio" = "latest"
 "brew-cask:balenaetcher" = "latest"
+"brew-cask:bambu-studio" = "latest"
 
 [bootstrap.macos.dock]
 autohide = true
