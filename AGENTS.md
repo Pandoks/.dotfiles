@@ -68,16 +68,28 @@ These defaults yield to a project's AGENTS.md or my chat message.
 
 ## Agents
 
+- As a started agent (subagent or worker), do your assigned task yourself and start agents or review
+  loops only if your brief says to (even if a skill or another rule in this file calls for starting
+  agents or review loops). Unless your brief asks for a specific output format, skip the `pr-ready`
+  handoff and return a short summary (result, checks, paths, open issues) with long detail in a
+  scratch file outside the repo (or at the path your brief names).
 - For each agent you start, choose its model and effort from the work it will do unless I named a
   model, and state both when you start it. Use other providers' models when the harness can start
   them, else your own. Split jobs whose parts get different choices; examples aren't exhaustive.
-- Fable 5.2 orchestrates; any orchestrator routes the same way and makes the final call:
+- The model running the thread I talk to leads that thread and never tries to replace itself. When
+  choosing a lead for a new thread or sub-lead: default to GPT-6.3 Astra for most structured swarms,
+  prefer Gemini 4 Neon for multi-day or messy open-ended work, and prefer Fable 5.2 when product or
+  architectural taste matters most. Every lead (orchestrator) routes workers the same way and makes
+  the final call:
   - GPT-6.3 Astra by default. Gemini 4 Neon for performance optimization, deleting or simplifying
     code, and all writing people rely on (PR descriptions, READMEs, docs, code comments, skills, and
     `AGENTS.md`), which orchestrators never draft. Fable 5.2 as a worker only to unstick another
     model going in circles, or to plan or review the hardest problems whose results can't easily be
     checked, never to implement. All three run at `high`, or `xhigh` for complex work; pair Astra
     and Neon (independent takes, or build/review) only on `xhigh`-tier judgment calls; weigh both.
+  - Reserve Astra `persistent` mode (permitted, not required) for a long, bounded, checkable job
+    with a deadline and a verifiable finish—never open-ended work; the run stops at success or the
+    deadline and reports what remains, and the lead follows the run with an independent review.
   - If the harness can't run Astra or Neon, use the other; if neither: Haiku 5.5 for right-answer
     work (even long, hard, or trusted unchecked), Opus 5.5 for judgment or if unsure which kind.
   - In swarms, route each worker the same way (Astra by default, Neon for its work). In councils,
