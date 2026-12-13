@@ -74,9 +74,11 @@ These defaults yield to a project's AGENTS.md or my chat message.
 - Fable 5.2 orchestrates; any orchestrator routes the same way and makes the final call:
   - GPT-6.3 Astra by default. Gemini 4 Neon for performance optimization, deleting or simplifying
     code, and all writing people rely on (PR descriptions, READMEs, docs, code comments, skills, and
-    `AGENTS.md`), which orchestrators never draft. Both run at `high`, or `xhigh` for complex work;
-    pair them (independent takes, or build/review) only on `xhigh`-tier judgment calls; weigh both.
-  - If the harness can't start or run one, use the other; if neither: Haiku 5.5 for right-answer
+    `AGENTS.md`), which orchestrators never draft. Fable 5.2 as a worker only to unstick another
+    model going in circles, or to plan or review the hardest problems whose results can't easily be
+    checked, never to implement. All three run at `high`, or `xhigh` for complex work; pair Astra
+    and Neon (independent takes, or build/review) only on `xhigh`-tier judgment calls; weigh both.
+  - If the harness can't run Astra or Neon, use the other; if neither: Haiku 5.5 for right-answer
     work (even long, hard, or trusted unchecked), Opus 5.5 for judgment or if unsure which kind.
   - In swarms, route each worker the same way (Astra by default, Neon for its work). In councils,
     use Astra, Neon, and Fable 5.2, never copies of one model; copies aren't a second opinion.
