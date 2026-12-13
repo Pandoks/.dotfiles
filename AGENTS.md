@@ -78,6 +78,8 @@ These defaults yield to a project's AGENTS.md or my chat message.
     pair them (independent takes, or build/review) only on `xhigh`-tier judgment calls; weigh both.
   - If the harness can't start or run one, use the other; if neither: Haiku 5.5 for right-answer
     work (even long, hard, or trusted unchecked), Opus 5.5 for judgment or if unsure which kind.
+  - In swarms, route each worker the same way (Astra by default, Neon for its work). In councils,
+    use Astra, Neon, and Fable 5.2, never copies of one model; copies aren't a second opinion.
 - Effort rises as the work gets harder, longer, or less likely to have its mistakes caught, using
   the nearest level the model supports:
   - `low`: quick, mechanical steps, such as searching code or logs, reading docs, or mass renames.
