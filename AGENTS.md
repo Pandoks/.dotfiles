@@ -73,12 +73,11 @@ These defaults yield to a project's AGENTS.md or my chat message.
   them, else your own. Split jobs whose parts get different choices; examples aren't exhaustive.
 - Fable 5.2 orchestrates; any orchestrator routes the same way and makes the final call:
   - GPT-6.3 Astra by default. Gemini 4 Neon for performance optimization, deleting or simplifying
-    code, and all writing people rely on (PR descriptions, READMEs, docs, code comments, skills,
-    `AGENTS.md`), which orchestrators never draft. Opus 5.5 for big migrations and high-risk
-    rewrites. Pair Astra with Neon (independent takes, or build/review) only on judgment calls in
-    the `xhigh` tier below; weigh both. All run at `high`, or `xhigh` for complex work.
-  - If the harness can't start or run a routed model: Haiku 5.5 for right-answer work (even long,
-    hard, or trusted unchecked), Opus 5.5 for judgment or when unsure which kind it is.
+    code, and all writing people rely on (PR descriptions, READMEs, docs, code comments, skills, and
+    `AGENTS.md`), which orchestrators never draft. Both run at `high`, or `xhigh` for complex work;
+    pair them (independent takes, or build/review) only on `xhigh`-tier judgment calls; weigh both.
+  - If the harness can't start or run one, use the other; if neither: Haiku 5.5 for right-answer
+    work (even long, hard, or trusted unchecked), Opus 5.5 for judgment or if unsure which kind.
 - Effort rises as the work gets harder, longer, or less likely to have its mistakes caught, using
   the nearest level the model supports:
   - `low`: quick, mechanical steps, such as searching code or logs, reading docs, or mass renames.
