@@ -37,6 +37,24 @@ These defaults yield to a project's AGENTS.md or my chat message.
   unasked helper, option, guard, retry, fallback, file, doc section, or unrelated edit. Prefer the
   native feature over custom code, inline one-use code when readable, and use full-word names. Get a
   go-ahead before noticeably growing the codebase, such as a new service or package.
+- When designing, restructuring, or reviewing code structure, use the
+  [Refactoring.Guru design patterns](https://refactoring.guru/design-patterns) as shared vocabulary
+  only when a pattern removes real coupling or duplication that simpler code or a native language
+  feature (such as passing a function, closure, or module) cannot; name the pattern when used, and
+  never force one onto a bug fix, small change, or unasked refactor:
+  - **Creational:** Factory Method (defer subtype creation), Abstract Factory (families of matched
+    objects), Builder (stepwise complex construction), Prototype (clone configured objects),
+    Singleton (one shared instance; prefer explicit passing).
+  - **Structural:** Adapter (bridge incompatible interfaces), Bridge (vary abstraction and
+    implementation separately), Composite (uniform tree of parts and wholes), Decorator (layer
+    behavior without subclassing), Facade (simple entry over a complex subsystem), Flyweight (share
+    immutable state across many objects), Proxy (control access, caching, or laziness).
+  - **Behavioral:** Chain of Responsibility (pass requests along handlers), Command (reify actions
+    for queuing, logging, or undo), Iterator (traverse without exposing layout), Mediator
+    (centralize many-to-many coordination), Memento (snapshot and restore state), Observer (notify
+    subscribers on change), State (swap behavior by object state), Strategy (swap algorithms at
+    runtime), Template Method (fixed skeleton with overridable steps), Visitor (add operations
+    across a fixed structure).
 - Comments default to none: one line, only for a reason the code and names can't show, never a file
   header, restatement, version, or history; put answers to my questions in chat, not new comments.
   Separate logical blocks with blank lines.
@@ -68,16 +86,26 @@ These defaults yield to a project's AGENTS.md or my chat message.
 
 ## Agents
 
+- As a started agent (subagent or worker), do your assigned task yourself and start agents or review
+  loops only if your brief says to (even if a skill or another rule in this file calls for starting
+  agents or review loops). Unless your brief asks for a specific output format, skip the `pr-ready`
+  handoff and return a short summary (result, checks, paths, open issues) with long detail in a
+  scratch file outside the repo (or at the path your brief names).
 - For each agent you start, choose its model and effort from the work it will do unless I named a
   model, and state both when you start it. Use other providers' models when the harness can start
   them, else your own. Split jobs whose parts get different choices; examples aren't exhaustive.
-- Fable 5.2 orchestrates; any orchestrator routes the same way and makes the final call:
-  - Gemini 4 Neon for all work, right-answer or judgment (writing people rely on, including every PR
-    description, README, doc, and code comment, which orchestrators never draft; messy text; subtle
-    review bugs). Pair Opus 5.5 with Neon (independent takes, or build/review) only on judgment
-    calls in the `xhigh` tier below; weigh both. Both run at `high`, or `xhigh` for complex work.
-  - If the harness can't start or run Neon: Haiku 5.5 for right-answer work (even long, hard, or
-    trusted unchecked), Opus 5.5 for judgment or when unsure which kind it is.
+- Which model to use:
+  - **GPT-6.3 Astra:** default for writing code: implementation, PR fixes, bug hunts, UI, and
+    structured swarms. 400K+ context. Not an automatic PR reviewer.
+  - **Gemini 4 Neon:** performance work, deleting or simplifying code, and docs, `AGENTS.md`, and
+    skills. Leads long, messy multi-day swarms, so don't interrupt it mid-run.
+  - **Claude Fable 5.2:** big or high-stakes PR reviews, hard scoping, unsticking loops, and
+    orchestration where taste really matters. Usage is limited; not the main writer.
+  - **Claude Opus 5.5:** non-essential Claude-side work where Fable is overkill—routine or small
+    reviews, light scoping, quick second opinions, and other low-stakes judgment tasks—plus spare
+    reviewer from a second model family.
+  - **Reviews:** the reviewer comes from a different model family than the writer. Cap reviews at 3
+    rounds. Councils use different model families, never copies of one model.
 - Effort rises as the work gets harder, longer, or less likely to have its mistakes caught, using
   the nearest level the model supports:
   - `low`: quick, mechanical steps, such as searching code or logs, reading docs, or mass renames.

@@ -1,5 +1,6 @@
-model = "gpt-6.1-sol"
+model = "gpt-6.3-astra"
 model_reasoning_effort = "xhigh"
+model_context_window = 500000
 service_tier = "fast"
 model_provider = "cliproxyapi"
 
