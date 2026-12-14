@@ -300,13 +300,17 @@ local function field(before, ignoresWrites, unsettable, role)
     return ({
       AXRole = role or "AXTextArea",
       AXSubrole = self.subrole,
+      AXEnabled = self.enabled,
       AXValue = self.value,
       AXSelectedText = "",
       AXSelectedTextRange = { location = caret, length = self.selection },
     })[name]
   end
-  function element.isAttributeSettable()
-    return not unsettable
+  function element:parameterizedAttributeNames()
+    return self.replace and { "AXReplaceRangeWithText" } or {}
+  end
+  function element:isAttributeSettable(name)
+    return not unsettable and (not self.valueOnly or name == "AXValue")
   end
   function element:setAttributeValue(name, text)
     if name == "AXSelectedTextRange" then
@@ -754,6 +758,7 @@ end)
 test("secure, selected, Gecko, clipboard-mode, and loading takes get no preview", function()
   for _, case in ipairs({
     { "no caret", noCaret = true },
+    { "disabled", enabled = false },
     { "secure", subrole = "AXSecureTextField" },
     { "selection", caret = 0, selection = 2 },
     { "Firefox", bundle = "org.mozilla.firefox" },
@@ -761,7 +766,7 @@ test("secure, selected, Gecko, clipboard-mode, and loading takes get no preview"
     { "loading", ready = false },
   }) do
     local element = field("Hi")
-    element.noCaret = case.noCaret
+    element.noCaret, element.enabled = case.noCaret, case.enabled
     element.subrole, element.caret, element.selection =
       case.subrole, case.caret, case.selection or 0
     frontmost = case.bundle and app(case.bundle) or nil
@@ -773,6 +778,44 @@ test("secure, selected, Gecko, clipboard-mode, and loading takes get no preview"
     frontmost, config.insert, engines[#engines].ready = nil, "direct", true
     assert(not (began and began.preview) and #alerts == 0, tostring(alerts[1] or case[1]))
     assert(element.value == "Hi" and not element.written, case[1] .. ": previewed")
+  end
+end)
+
+test("range edits work across apps even when the field reports changes later", function()
+  for _, initial in ipairs({ "", "\n", "Hi ", "hello\u{a0}" }) do
+    local element = field(initial, true, false, initial == "" and "AXWebArea" or "AXTextArea")
+    element.replace, element.valueOnly = true, initial == ""
+    element.caret = initial == "\n" and 0 or units(initial)
+    local pending
+    function element:parameterizedAttributeValue(name, parameter)
+      assert(name == "AXReplaceRangeWithText" and not pending)
+      pending = parameter
+      return true
+    end
+    local id = begin(element)
+    assert(began.preview, "no live edits requested")
+    for _, case in ipairs({
+      { "café", 0, 0, "café" },
+      { "café now", 4, 0, " now" },
+      { "café today", 5, 3, "today" },
+      { "Café today.", 0, 10, "Café today." },
+    }) do
+      local text, offset, length, replacement = table.unpack(case)
+      if text == "Café today." then
+        stop()
+        handlers.onFinal({ id = id, text = text })
+      else
+        heard(id, text)
+      end
+      local prefix = initial == "\n" and "" or initial
+      local range = assert(pending, "missing range edit").AXReplacementRange
+      assert(range.location == units(prefix) + offset and range.length == length, text)
+      assert(pending.AXReplacementText == replacement and not element.written, text)
+      local inserted = initial == "" and text:gsub(" ", "\u{a0}") or text
+      element.value, element.caret = prefix .. inserted, units(prefix .. text)
+      pending = nil
+    end
+    assert(#alerts == 0 and #strokes == 0 and clipboard["public.utf8-plain-text"] == "mine")
   end
 end)
 

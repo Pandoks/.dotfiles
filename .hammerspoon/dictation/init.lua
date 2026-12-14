@@ -75,7 +75,7 @@ local state = "idle"
 local overlay, recording, animation, deadline, started, app
 -- The request to type, and the field focused at its stop.
 local inflight, target, targetError
----@type { element: hs.axuielement, value: string, current: string, caret: integer, format: string, before: string, after: string, shown: string, written?: boolean, broken?: boolean }?
+---@type { element: hs.axuielement, value: string, current: string, caret: integer, replace: boolean, format: string, before: string, after: string, shown: string, written?: boolean, broken?: boolean }?
 local preview
 local wavs = {}
 local restore
@@ -183,16 +183,39 @@ local function previewable()
   local element = focused()
   if
     not element
-    or not textRoles[read(element, "AXRole")]
     or read(element, "AXSubrole") == "AXSecureTextField"
-    or not read(element, "AXSelectedText", true)
-    or not read(element, "AXSelectedTextRange", true)
+    or read(element, "AXEnabled") == false
   then
+    return nil
+  end
+  local role = read(element, "AXRole")
+  if not textRoles[role] and role ~= "AXWebArea" and read(element, "AXEditable") ~= true then
     return nil
   end
   local range = read(element, "AXSelectedTextRange")
   local location = type(range) == "table" and range.length == 0 and range.location
-  local value = location and read(element, "AXValue")
+  if not location then
+    return nil
+  end
+  local replace = false
+  for _, name in ipairs(element:parameterizedAttributeNames() or {}) do
+    if name == "AXReplaceRangeWithText" then
+      replace = read(element, "AXValue", true) == true
+      break
+    end
+  end
+  if
+    not replace
+    and (
+      gecko[app]
+      or not textRoles[role]
+      or not read(element, "AXSelectedText", true)
+      or not read(element, "AXSelectedTextRange", true)
+    )
+  then
+    return nil
+  end
+  local value = read(element, "AXValue")
   if type(value) ~= "string" then
     return nil
   end
@@ -217,6 +240,7 @@ local function previewable()
     value = value,
     current = value,
     caret = location,
+    replace = replace,
     format = spaced("%s", left .. right, { location = utf16Length(left) }),
     before = value:sub(1, split - 1),
     after = value:sub(split),
@@ -235,7 +259,18 @@ local function show(text, active)
   local caret = preview.caret
   local range = read(element, "AXSelectedTextRange")
   local intact = type(range) == "table" and range.location == caret and range.length == 0
-  if not intact or read(element, "AXValue") ~= preview.current then
+  local value = intact and read(element, "AXValue")
+  if preview.replace and type(value) == "string" and value ~= preview.current then
+    -- Empty web editors can lose their placeholder newline and normalize spaces inside the edit.
+    if preview.value == "\n" and preview.before == "" and value:sub(-1) ~= "\n" then
+      value = value .. "\n"
+    end
+    local inserted = value:sub(#preview.before + 1, #value - #preview.after)
+    if inserted:gsub("\u{a0}", " ") == shown then
+      preview.current = preview.before .. inserted .. preview.after
+    end
+  end
+  if value ~= preview.current then
     preview.broken = true
     return false
   end
@@ -249,27 +284,42 @@ local function show(text, active)
     same = same + 1
   end
   local first = assert(utf8.offset(shown, 0, same + 1))
-  if first <= #shown then
-    local length = utf16Length(shown:sub(first))
-    caret = caret - length
-    local selection = { location = caret, length = length }
-    assert(element:setAttributeValue("AXSelectedTextRange", selection))
-    local actual = read(element, "AXSelectedTextRange")
-    if not actual or actual.location ~= selection.location or actual.length ~= length then
+  local added = text:sub(first)
+  local length = utf16Length(shown:sub(first))
+  caret = caret - length
+  local selection = { location = caret, length = length }
+  local expected = text == "" and preview.value or preview.before .. text .. preview.after
+  if preview.replace then
+    local changed, problem = element:parameterizedAttributeValue("AXReplaceRangeWithText", {
+      AXReplacementRange = selection,
+      AXReplacementText = added,
+    })
+    if not changed then
       preview.broken = true
+      if problem then
+        error(problem, 0)
+      end
       return false
     end
+    preview.written = text ~= ""
+  else
+    if length > 0 then
+      assert(element:setAttributeValue("AXSelectedTextRange", selection))
+      local actual = read(element, "AXSelectedTextRange")
+      if not actual or actual.location ~= caret or actual.length ~= length then
+        preview.broken = true
+        return false
+      end
+    end
+    assert(element:setAttributeValue("AXSelectedText", added))
+    preview.written = true
+    local after = read(element, "AXValue")
+    preview.written = after ~= preview.value
+    preview.broken = after ~= expected
   end
-
-  local added = text:sub(first)
-  assert(element:setAttributeValue("AXSelectedText", added))
-  -- Assume the write landed until read-back proves Chromium or Electron ignored it.
-  preview.written = true
-  local after = read(element, "AXValue")
-  preview.written, preview.shown = after ~= preview.value, text
+  preview.shown = text
   preview.caret = caret + utf16Length(added)
-  preview.current = text == "" and preview.value or preview.before .. text .. preview.after
-  preview.broken = after ~= preview.current
+  preview.current = expected
   return not preview.broken
 end
 
@@ -515,7 +565,7 @@ local function toggle()
     local front = hs.application.frontmostApplication()
     app = front and front:bundleID()
     if socket then
-      if config.insert ~= "clipboard" and not gecko[app] then
+      if config.insert ~= "clipboard" then
         local ok, field = pcall(previewable)
         if ok then
           preview = field
