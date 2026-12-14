@@ -1,6 +1,5 @@
 [tools]
 btop = "latest"
-"github:Jguer/yay" = '{% if "/usr/bin/pacman" is file and "/usr/bin/yay" is not file and "/usr/bin/paru" is not file %}latest{% else %}system{% endif %}'
 "http:monero" = { version = "0.18.5.4", platforms = { linux-x64 = { url = "https://downloads.getmonero.org/cli/monero-linux-x64-v{{version}}.tar.bz2", checksum = "sha256:ba2928962c101b609434bf8c1b43ad59ebe96c5525977284ca599d8bf0f02d10" }, linux-arm64 = { url = "https://downloads.getmonero.org/cli/monero-linux-armv8-v{{version}}.tar.bz2", checksum = "sha256:d20d71e6522b41eb8e549c3425f7f4622c9c9a448fc7147525393fd0a6b59703" } } }
 
 [bootstrap.hooks.pre-packages]
@@ -16,11 +15,6 @@ sh "$script"
 
 [bootstrap.hooks.post-packages]
 run = '''
-if command -v pacman > /dev/null && ! command -v yay > /dev/null && ! command -v paru > /dev/null; then
-  mise install github:Jguer/yay@latest
-  PATH="$(mise where github:Jguer/yay@latest):$PATH" mise bootstrap packages apply --manager aur --yes
-fi
-
 [ -d /run/systemd/system ] || exit 0
 systemctl is-enabled --quiet docker && systemctl is-active --quiet docker || sudo systemctl enable --now docker
 '''
