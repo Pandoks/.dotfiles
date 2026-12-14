@@ -7,9 +7,8 @@ from typing import NamedTuple, cast
 import mlx.core as mx
 import numpy as np
 from parakeet_mlx import tokenizer
-from parakeet_mlx.alignment import AlignedToken, sentences_to_result, tokens_to_sentences
+from parakeet_mlx.alignment import AlignedToken
 from parakeet_mlx.audio import get_logmel
-from parakeet_mlx.parakeet import DecodingConfig
 
 from models import letters
 
@@ -19,7 +18,6 @@ PAUSE, TAIL, VOICED = 20, 3, 10
 PADDED = 10  # frames that kept silence is tiled to: v2's text depends on the silence it ends on
 SHORTEST, LONGEST = 8 * 50, 30 * 50  # frames: no pause cut before 8 s; past 30 s, at the quietest
 REFRESH = RATE  # samples of new sound between updates
-SENTENCE = DecodingConfig().sentence
 # Short-take garbage: special pieces (<unk>, v3's <|en|>) and rare-symbol runs ("ΨΨΨ").
 GARBAGE = re.compile(r"<(?:unk|pad|\|[^<>|]*\|)>|(?<!\S)([^\x00-\x7F])\1{2,}(?!\S)")
 
@@ -227,9 +225,7 @@ class Path:
 
 
 def text(tokens):
-    return " ".join(
-        GARBAGE.sub("", sentences_to_result(tokens_to_sentences(tokens, SENTENCE)).text).split()
-    )
+    return " ".join(GARBAGE.sub("", "".join(token.text for token in tokens)).split())
 
 
 class Stream:
@@ -246,13 +242,16 @@ class Stream:
         self.peak, self.run, self.voiced = -120.0, 0, 0
         self.closed = []  # per closed segment: plain text, boosted text or None
         self.encoded = None  # (closed segments, open samples, padded) of the last encode
+        self.cached = self.closed
 
     def texts(self):
         """Every segment's (plain, boosted) so far, the open one as of its last encode if it has
         words: a cut in a pause changes none."""
-        plain, *boosted = (text(path.tokens) for path in self.paths)
-        opened = [(plain, boosted[0] if boosted else None)] if plain or any(boosted) else []
-        return [*self.closed, *opened]
+        if self.cached is None:
+            plain, *boosted = (text(path.tokens) for path in self.paths)
+            opened = [(plain, boosted[0] if boosted else None)] if plain or any(boosted) else []
+            self.cached = [*self.closed, *opened]
+        return self.cached
 
     def kept(self):
         """Samples of the open segment its text comes from, and whether they end on kept silence."""
@@ -276,6 +275,7 @@ class Stream:
         self.encoded = (len(self.closed), length, padded)
         for path in self.paths:
             path.update(features)
+        self.cached = None
 
     def feed(self, samples, latest=True):
         """Returns whether the open segment was just encoded as a release now would encode it. With

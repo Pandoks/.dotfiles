@@ -275,11 +275,7 @@ end
 
 -- AX ranges count UTF-16 units.
 local function units(text)
-  local count = 0
-  for _, code in utf8.codes(text) do
-    count = count + (code > 0xFFFF and 2 or 1)
-  end
-  return count
+  return assert(utf8.len(text)) + select(2, text:gsub("[\240-\244]", ""))
 end
 
 local function byteAt(text, unit)
@@ -297,15 +293,15 @@ end
 local function field(before, ignoresWrites, unsettable, role)
   local element = { value = before, selection = 0 }
   function element:attributeValue(name)
-    local caret = self.caret or units(self.value)
+    if self.failRead and name == "AXValue" and self.written then
+      return nil, "Messaging failed"
+    end
+    local caret = not self.noCaret and (self.caret or units(self.value)) or nil
     return ({
       AXRole = role or "AXTextArea",
       AXSubrole = self.subrole,
       AXValue = self.value,
-      AXSelectedText = self.value:sub(
-        byteAt(self.value, caret),
-        byteAt(self.value, caret + self.selection) - 1
-      ),
+      AXSelectedText = "",
       AXSelectedTextRange = { location = caret, length = self.selection },
     })[name]
   end
@@ -625,9 +621,9 @@ test("a warm take previews what is heard at the caret; its final replaces it", f
   for _, partial in ipairs({
     "hello wor",
     "hello world",
-    "hello 😀 world",
-    "hello 😀 café", -- after a 2-unit character
-    "hello 😀 cafè", -- differs inside a character
+    "hello 50% 😀 world",
+    "hello 50% 😀 café", -- after a 2-unit character
+    "hello 50% 😀 cafè", -- differs inside a character
     "",
     "help",
   }) do
@@ -698,11 +694,13 @@ test("a field edited, moved, left, or ignoring range stops writing; the final is
     { "moved", caret = 0 },
     { "left", leave = true },
     { "range ignored", ignoresRange = true },
+    { "read-back failed", failRead = true },
   }) do
     local element = field("Hi there")
-    element.caret, element.ignoresRange = 2, case.ignoresRange
+    element.caret, element.ignoresRange, element.failRead = 2, case.ignoresRange, case.failRead
     local id = begin(element)
     heard(id, "hello")
+    element.failRead = false
     element.value = case.value or element.value
     element.caret = case.caret or element.caret
     if case.leave then
@@ -721,7 +719,9 @@ test("a field edited, moved, left, or ignoring range stops writing; the final is
       tostring(notices[1])
     )
     assert(
-      clipboard["public.utf8-plain-text"] == "Hello world." and #strokes == 0 and #alerts == 0,
+      clipboard["public.utf8-plain-text"] == "Hello world."
+        and #strokes == 0
+        and #alerts == (case.failRead and 1 or 0),
       tostring(alerts[1] or "pasted")
     )
     hs.pasteboard.writeAllData({ ["public.utf8-plain-text"] = "mine" })
@@ -753,6 +753,7 @@ end)
 
 test("secure, selected, Gecko, clipboard-mode, and loading takes get no preview", function()
   for _, case in ipairs({
+    { "no caret", noCaret = true },
     { "secure", subrole = "AXSecureTextField" },
     { "selection", caret = 0, selection = 2 },
     { "Firefox", bundle = "org.mozilla.firefox" },
@@ -760,6 +761,7 @@ test("secure, selected, Gecko, clipboard-mode, and loading takes get no preview"
     { "loading", ready = false },
   }) do
     local element = field("Hi")
+    element.noCaret = case.noCaret
     element.subrole, element.caret, element.selection =
       case.subrole, case.caret, case.selection or 0
     frontmost = case.bundle and app(case.bundle) or nil
@@ -769,7 +771,7 @@ test("secure, selected, Gecko, clipboard-mode, and loading takes get no preview"
     heard(id, "hello")
     escape()
     frontmost, config.insert, engines[#engines].ready = nil, "direct", true
-    assert(not (began and began.preview), case[1] .. ": asked for partials")
+    assert(not (began and began.preview) and #alerts == 0, tostring(alerts[1] or case[1]))
     assert(element.value == "Hi" and not element.written, case[1] .. ": previewed")
   end
 end)

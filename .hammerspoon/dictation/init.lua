@@ -75,7 +75,7 @@ local state = "idle"
 local overlay, recording, animation, deadline, started, app
 -- The request to type, and the field focused at its stop.
 local inflight, target, targetError
----@type { element: hs.axuielement, value: string, range: table, before: string, after: string, shown: string, written?: boolean, broken?: boolean }?
+---@type { element: hs.axuielement, value: string, current: string, caret: integer, format: string, before: string, after: string, shown: string, written?: boolean, broken?: boolean }?
 local preview
 local wavs = {}
 local restore
@@ -107,12 +107,17 @@ local gecko = {
   ["one.ablaze.floorp"] = true,
   ["net.waterfox.waterfox"] = true,
 }
+local textRoles = { AXTextField = true, AXTextArea = true, AXComboBox = true }
 local transient = "org.nspasteboard.TransientType" -- clipboard managers skip it
 
-local function focused()
-  return (hs.axuielement.systemWideElement() --[[@as hs.axuielement]]):attributeValue(
+local function focused(strict)
+  local element, problem = (hs.axuielement.systemWideElement() --[[@as hs.axuielement]]):attributeValue(
     "AXFocusedUIElement"
   )
+  if strict and problem then
+    error("could not read the focused field: " .. problem, 0)
+  end
+  return element, problem
 end
 
 ---@param text string
@@ -171,47 +176,48 @@ end
 
 ---@param text string
 local function utf16Length(text)
-  local length = 0
-  for _, code in utf8.codes(text) do
-    length = length + (code > 0xFFFF and 2 or 1)
-  end
-  return length
+  return assert(utf8.len(text)) + select(2, text:gsub("[\240-\244]", ""))
 end
 
----@param bundle string?
-local function previewable(bundle)
+local function previewable()
   local element = focused()
-  if not element or gecko[bundle] then
-    return nil
-  end
-  local role = read(element, "AXRole")
   if
-    role ~= "AXTextField" and role ~= "AXTextArea" and role ~= "AXComboBox"
+    not element
+    or not textRoles[read(element, "AXRole")]
     or read(element, "AXSubrole") == "AXSecureTextField"
     or not read(element, "AXSelectedText", true)
     or not read(element, "AXSelectedTextRange", true)
   then
     return nil
   end
-  local value, range = read(element, "AXValue"), read(element, "AXSelectedTextRange")
-  if type(value) ~= "string" or type(range) ~= "table" or range.length ~= 0 then
+  local range = read(element, "AXSelectedTextRange")
+  local location = type(range) == "table" and range.length == 0 and range.location
+  local value = location and read(element, "AXValue")
+  if type(value) ~= "string" then
     return nil
   end
-  local length, split = 0, #value + 1
-  for position, code in utf8.codes(value) do
-    if length >= range.location then
-      split = position
+
+  local remaining, start = location, 1
+  for position in value:gmatch("()[\240-\244]") do
+    local ahead = assert(utf8.len(value, start, position - 1))
+    if ahead >= remaining then
       break
     end
-    length = length + (code > 0xFFFF and 2 or 1)
+    remaining, start = remaining - ahead - 2, position + 4
   end
-  if length ~= range.location then
+  local split = remaining >= 0 and utf8.offset(value, remaining + 1, start)
+  if not split then
     return nil
   end
+
+  local left = value:sub(utf8.offset(value, -2, split) or 1, split - 1)
+  local right = value:sub(split, (utf8.offset(value, 3, split) or #value + 1) - 1)
   return {
     element = element,
     value = value,
-    range = range,
+    current = value,
+    caret = location,
+    format = spaced("%s", left .. right, { location = utf16Length(left) }),
     before = value:sub(1, split - 1),
     after = value:sub(split),
     shown = "",
@@ -220,34 +226,34 @@ end
 
 ---@param text string
 ---@return boolean shown
-local function show(text)
+local function show(text, active)
   assert(preview)
   local element, shown = preview.element, preview.shown
-  if preview.broken or focused() ~= element then
+  if preview.broken or (active or focused(true)) ~= element then
     return false
   end
-  local current = preview.before .. shown .. preview.after
-  local caret = preview.range.location + utf16Length(shown)
-  local range = read(element, "AXValue") == current and read(element, "AXSelectedTextRange")
-  if type(range) ~= "table" or range.location ~= caret or range.length ~= 0 then
+  local caret = preview.caret
+  local range = read(element, "AXSelectedTextRange")
+  local intact = type(range) == "table" and range.location == caret and range.length == 0
+  if not intact or read(element, "AXValue") ~= preview.current then
     preview.broken = true
     return false
-  elseif text == shown then
+  end
+  text = text ~= "" and preview.format:format(text) or ""
+  if text == shown then
     return true
   end
 
-  local same = 0
+  local same = text:sub(1, #shown) == shown and #shown or 0
   while same < #shown and shown:byte(same + 1) == text:byte(same + 1) do
     same = same + 1
   end
   local first = assert(utf8.offset(shown, 0, same + 1))
   if first <= #shown then
     local length = utf16Length(shown:sub(first))
-    local selection = { location = caret - length, length = length }
-    local selected, reason = element:setAttributeValue("AXSelectedTextRange", selection)
-    if not selected then
-      error(reason or "could not select the preview", 0)
-    end
+    caret = caret - length
+    local selection = { location = caret, length = length }
+    assert(element:setAttributeValue("AXSelectedTextRange", selection))
     local actual = read(element, "AXSelectedTextRange")
     if not actual or actual.location ~= selection.location or actual.length ~= length then
       preview.broken = true
@@ -255,25 +261,26 @@ local function show(text)
     end
   end
 
-  local written, reason = element:setAttributeValue("AXSelectedText", text:sub(first))
-  if not written then
-    error(reason or "could not write the preview", 0)
-  end
-  -- Chromium and Electron accept the write and ignore it.
+  local added = text:sub(first)
+  assert(element:setAttributeValue("AXSelectedText", added))
+  -- Assume the write landed until read-back proves Chromium or Electron ignored it.
+  preview.written = true
   local after = read(element, "AXValue")
-  if after ~= current then
-    preview.written, preview.shown = after ~= preview.value, text
-  end
-  preview.broken = after ~= preview.before .. text .. preview.after
+  preview.written, preview.shown = after ~= preview.value, text
+  preview.caret = caret + utf16Length(added)
+  preview.current = text == "" and preview.value or preview.before .. text .. preview.after
+  preview.broken = after ~= preview.current
   return not preview.broken
 end
 
-local function clearPreview()
-  if preview and preview.written then
-    local ok, problem = pcall(show, "")
-    if not ok then
-      fail("preview: " .. tostring(problem))
-    end
+local function updatePreview(text)
+  if not preview or preview.broken or (not text and not preview.written) then
+    return
+  end
+  local ok, problem = pcall(show, text or "")
+  if not ok then
+    preview.broken = true
+    fail("preview: " .. tostring(problem))
   end
 end
 
@@ -283,15 +290,13 @@ local function insert(text)
   if targetError then
     error("could not read the focused field at stop: " .. targetError, 0)
   end
-  local element, problem = focused()
-  if problem then
-    error("could not read the focused field: " .. problem, 0)
-  elseif not element then
+  local element = focused(true)
+  if not element then
     return "no text field is focused"
   elseif element ~= target then
     return "focus moved while transcribing"
   elseif preview and preview.written then
-    if not show(spaced(text, preview.value, preview.range)) then
+    if not show(text, element) then
       return "focus or the field changed while transcribing"
     end
     return
@@ -310,7 +315,7 @@ local function insert(text)
     return paste(text)
   end
   -- Chromium also takes (and drops) text writes on sliders, buttons, toolbars.
-  if role ~= "AXTextField" and role ~= "AXTextArea" and role ~= "AXComboBox" then
+  if not textRoles[role] then
     return "no text field is focused"
   end
   -- Terminals and Messages take no writes; read-only views look alike and ignore ⌘V.
@@ -345,7 +350,7 @@ local function finish(text, saved)
       copied, problem = ok and problem, problem .. "; could not write clipboard"
     end
   else
-    clearPreview()
+    updatePreview()
   end
   if not ok then
     fail(tostring(problem) .. (saved and " (the text is in history)" or ""))
@@ -415,14 +420,8 @@ end
 local handlers = {
   onReady = arm,
   onPartial = function(result)
-    if state ~= "recording" or started ~= result.id or not preview or preview.broken then
-      return
-    end
-    local text = result.text ~= "" and spaced(result.text, preview.value, preview.range) or ""
-    local ok, problem = pcall(show, text)
-    if not ok then
-      preview.broken = true
-      fail("preview: " .. tostring(problem))
+    if state == "recording" and started == result.id then
+      updatePreview(result.text)
     end
   end,
   onFinal = function(result)
@@ -516,8 +515,8 @@ local function toggle()
     local front = hs.application.frontmostApplication()
     app = front and front:bundleID()
     if socket then
-      if config.insert ~= "clipboard" then
-        local ok, field = pcall(previewable, app)
+      if config.insert ~= "clipboard" and not gecko[app] then
+        local ok, field = pcall(previewable)
         if ok then
           preview = field
         else
@@ -599,7 +598,7 @@ dictation.cancel = hs.hotkey.new({}, "escape", finish)
 
 local shutdown = hs.shutdownCallback
 hs.shutdownCallback = function()
-  clearPreview()
+  updatePreview()
   if restore then
     restore.timer:fire()
   end

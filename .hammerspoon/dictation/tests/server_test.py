@@ -1780,21 +1780,17 @@ def wav(text):
     return path
 
 
-partials = []
-
-
-def streamed(*items):
+def stream_events(*items):
     replies = []
     cleaned.clear()
     with contextlib.redirect_stderr(io.StringIO()) as log:
         server.serve(streamer, Events([*items, None]), replies.append)
     assert "Traceback" not in log.getvalue(), log.getvalue()  # a cancel is no bug
-    partials[:] = [(reply["id"], reply["text"]) for reply in replies if reply["event"] == "partial"]
-    return [
-        (reply["id"], reply.get("text") or reply["msg"])
-        for reply in replies
-        if reply["event"] != "partial"
-    ]
+    return replies
+
+
+def streamed(*items):
+    return [(reply["id"], reply.get("text") or reply["msg"]) for reply in stream_events(*items)]
 
 
 start, end = ("line", None, json.dumps({"id": 1, "pid": 7, "app": "x"})), ("end", 7, None)
@@ -1824,20 +1820,19 @@ print("PASS a take recorded while the backend loaded is typed from its wav")
 preview = ("line", None, json.dumps({"id": 1, "pid": 7, "app": "x", "preview": True}))
 revised = ("line", None, json.dumps({"id": 1, "wav": wav("Yo")}))
 check(
-    "a take started with preview sends what it hears each time that changes, empty included;"
-    " one without, none",
+    "preview emits changes in order, including a revision to empty, before the final",
     [
         (
             (preview, sound("Hi "), sound("there."), end, stop),
-            ([(1, "Hi there.")], [(1, "Hi"), (1, "Hi there.")]),
+            [(1, "partial", "Hi"), (1, "partial", "Hi there."), (1, "final", "Hi there.")],
         ),
         (
             (preview, sound("Hi"), sound(" "), sound("\b\b\b"), sound("Yo"), end, revised),
-            ([(1, "Yo")], [(1, "Hi"), (1, ""), (1, "Yo")]),
+            [(1, "partial", "Hi"), (1, "partial", ""), (1, "partial", "Yo"), (1, "final", "Yo")],
         ),
-        ((start, sound("Hi "), sound("there."), end, stop), ([(1, "Hi there.")], [])),
+        ((start, sound("Hi "), sound("there."), end, stop), [(1, "final", "Hi there.")]),
     ],
-    lambda items: (streamed(*items), list(partials)),
+    lambda items: [(event["id"], event["event"], event["text"]) for event in stream_events(*items)],
 )
 other = ("line", None, json.dumps({"id": 2, "pid": 8}))
 second = ("line", None, json.dumps({"id": 2, "wav": wav("A")}))
