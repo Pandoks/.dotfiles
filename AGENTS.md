@@ -37,6 +37,24 @@ These defaults yield to a project's AGENTS.md or my chat message.
   unasked helper, option, guard, retry, fallback, file, doc section, or unrelated edit. Prefer the
   native feature over custom code, inline one-use code when readable, and use full-word names. Get a
   go-ahead before noticeably growing the codebase, such as a new service or package.
+- When designing, restructuring, or reviewing code structure, use the
+  [Refactoring.Guru design patterns](https://refactoring.guru/design-patterns) as shared vocabulary
+  only when a pattern removes real coupling or duplication that simpler code or a native language
+  feature (such as passing a function, closure, or module) cannot; name the pattern when used, and
+  never force one onto a bug fix, small change, or unasked refactor:
+  - **Creational:** Factory Method (defer subtype creation), Abstract Factory (families of matched
+    objects), Builder (stepwise complex construction), Prototype (clone configured objects),
+    Singleton (one shared instance; prefer explicit passing).
+  - **Structural:** Adapter (bridge incompatible interfaces), Bridge (vary abstraction and
+    implementation separately), Composite (uniform tree of parts and wholes), Decorator (layer
+    behavior without subclassing), Facade (simple entry over a complex subsystem), Flyweight (share
+    immutable state across many objects), Proxy (control access, caching, or laziness).
+  - **Behavioral:** Chain of Responsibility (pass requests along handlers), Command (reify actions
+    for queuing, logging, or undo), Iterator (traverse without exposing layout), Mediator
+    (centralize many-to-many coordination), Memento (snapshot and restore state), Observer (notify
+    subscribers on change), State (swap behavior by object state), Strategy (swap algorithms at
+    runtime), Template Method (fixed skeleton with overridable steps), Visitor (add operations
+    across a fixed structure).
 - Comments default to none: one line, only for a reason the code and names can't show, never a file
   header, restatement, version, or history; put answers to my questions in chat, not new comments.
   Separate logical blocks with blank lines.
