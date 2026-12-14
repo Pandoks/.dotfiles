@@ -232,7 +232,8 @@ function learning:watch(engine, application, element, before, range, original)
       return
     end
     local edited = between(value, prefix, suffix)
-    if not edited or value == before or not edited:find("%S") then
+    local deleted = watch.undo and value == watch.left .. watch.right and value:find("%S")
+    if not deleted and (not edited or value == before or not edited:find("%S")) then
       return stop()
     end
     if watch.debounce then
@@ -242,7 +243,7 @@ function learning:watch(engine, application, element, before, range, original)
 
     if watch.undo then
       local word = between(value, watch.left, watch.right)
-      if value ~= expected and (not word or word:find("[%s,!?;.]")) then
+      if not deleted and value ~= expected and (not word or word:find("[%s,!?;.]")) then
         return stop()
       end
       if not watch.undo() then
@@ -251,7 +252,7 @@ function learning:watch(engine, application, element, before, range, original)
       watch.undo = nil
       toast.close(watch.toast, 0)
     end
-    if value == expected then
+    if deleted or value == expected then
       return
     end
 

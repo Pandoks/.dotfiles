@@ -1099,6 +1099,16 @@ test(
   end
 )
 
+test("deleting a corrected word in a sentence forgets it and allows retyping", function()
+  handlers.onFinal({ id = dictate(field("")), text = "Use git lab now" })
+  correct("Use GitLab now", "git lab", "GitLab", 4)
+  change("Use  now")
+  local path = directory .. "/learned.json"
+  assert(not json.read(path)[notes:bundleID()]["git lab"])
+  correct("Use GitLAB now", "git lab", "GitLAB", 4)
+  assert(json.read(path)[notes:bundleID()]["git lab"] == "GitLAB")
+end)
+
 test(
   "continuing the same word replaces it, field undo rolls back immediately, clearing ends observation",
   function()
