@@ -70,8 +70,11 @@ end
 local engine = assert(loadfile(root .. "/engine.lua", "t", environment))()
 
 test("a handler's error is reported and later results are still read", function()
-  local finals, failed = {}, {}
+  local finals, failed, partials = {}, {}, {}
   local backend = assert(engine.new({}, {
+    onPartial = function(result)
+      partials[#partials + 1] = result.id .. result.text
+    end,
     onFinal = function(result)
       finals[#finals + 1] = result.id
       if result.id == 1 then
@@ -84,11 +87,13 @@ test("a handler's error is reported and later results are still read", function(
     end,
   }))
   assert(backend and output, "no backend task")
-  local lines = '{"event":"ready"}\n{"event":"final","id":1,"text":"a"}\n'
+  local lines = '{"event":"ready"}\n{"event":"partial","id":1,"text":"a"}\n'
+    .. '{"event":"final","id":1,"text":"a"}\n'
     .. '{"event":"error","id":2,"msg":"no speech","heard":"um"}\n'
   assert(output(nil, lines, "") == true, "stopped reading")
   assert(output(nil, '{"event":"final","id":3,"text":"b"}\n', "") == true, "stopped reading")
   assert(#finals == 2 and finals[2] == 3 and failed[1] == "2um", "a later result was lost")
+  assert(partials[1] == "1a" and #alerts == 2, "a partial was lost, or failed the backend")
   assert(alerts[1] and alerts[1]:find("disk full", 1, true), tostring(alerts[1]))
   assert(alerts[2] and alerts[2]:find("no window", 1, true), tostring(alerts[2]))
 end)
@@ -144,12 +149,13 @@ test("a line waits until the backend has read the one before it, never written o
   assert(argv[3] == backend.socket and backend.socket:find("^/T/dictation%-"), tostring(argv[3]))
   feed(nil, '{"event":"ready"}\n', "")
   inputs = {}
-  local first = assert(backend:start(4242, "com.apple.Notes"))
+  local first = assert(backend:start(4242, "com.apple.Notes", true))
   assert(backend:transcribe(first, "/tmp/a.wav"))
   local second = assert(backend:start(4343))
   assert(first ~= second, "two takes share an id")
   assert(#inputs == 1, "a second line written before the first was read")
   assert(inputs[1].pid == 4242 and inputs[1].app == "com.apple.Notes", "wrong start line")
+  assert(inputs[1].preview == true, "the start line asked for no partials")
   feed(nil, '{"event":"final","id":' .. first .. ',"text":"a"}\n', "")
   assert(#inputs == 1, "a reply, not a read, sent the next line")
   feed(nil, '{"event":"rece', "")
@@ -158,6 +164,7 @@ test("a line waits until the backend has read the one before it, never written o
   assert(inputs[2].pid == nil and inputs[2].app == nil, "the stop line is not {id, wav}")
   feed(nil, '{"event":"received"}\n', "")
   assert(#inputs == 3 and inputs[3].id == second and inputs[3].pid == 4343, "lost a take")
+  assert(inputs[3].preview == nil, "a take asked for partials unasked")
   feed(nil, '{"event":"received"}\n', "")
   assert(#inputs == 3, "a line sent twice")
   assert(backend:transcribe(second, "/tmp/b.wav") and #inputs == 4, "idle backend kept waiting")

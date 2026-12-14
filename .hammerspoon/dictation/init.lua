@@ -75,6 +75,8 @@ local state = "idle"
 local overlay, recording, animation, deadline, started, app
 -- The request to type, and the field focused at its stop.
 local inflight, target, targetError
+---@type { element: hs.axuielement, value: string, range: table, before: string, after: string, shown: string, written?: boolean, broken?: boolean }?
+local preview
 local wavs = {}
 local restore
 -- nil while unloaded.
@@ -168,6 +170,114 @@ local function read(element, name, settable)
 end
 
 ---@param text string
+local function utf16Length(text)
+  local length = 0
+  for _, code in utf8.codes(text) do
+    length = length + (code > 0xFFFF and 2 or 1)
+  end
+  return length
+end
+
+---@param bundle string?
+local function previewable(bundle)
+  local element = focused()
+  if not element or gecko[bundle] then
+    return nil
+  end
+  local role = read(element, "AXRole")
+  if
+    role ~= "AXTextField" and role ~= "AXTextArea" and role ~= "AXComboBox"
+    or read(element, "AXSubrole") == "AXSecureTextField"
+    or not read(element, "AXSelectedText", true)
+    or not read(element, "AXSelectedTextRange", true)
+  then
+    return nil
+  end
+  local value, range = read(element, "AXValue"), read(element, "AXSelectedTextRange")
+  if type(value) ~= "string" or type(range) ~= "table" or range.length ~= 0 then
+    return nil
+  end
+  local length, split = 0, #value + 1
+  for position, code in utf8.codes(value) do
+    if length >= range.location then
+      split = position
+      break
+    end
+    length = length + (code > 0xFFFF and 2 or 1)
+  end
+  if length ~= range.location then
+    return nil
+  end
+  return {
+    element = element,
+    value = value,
+    range = range,
+    before = value:sub(1, split - 1),
+    after = value:sub(split),
+    shown = "",
+  }
+end
+
+---@param text string
+---@return boolean shown
+local function show(text)
+  assert(preview)
+  local element, shown = preview.element, preview.shown
+  if preview.broken or focused() ~= element then
+    return false
+  end
+  local current = preview.before .. shown .. preview.after
+  local caret = preview.range.location + utf16Length(shown)
+  local range = read(element, "AXValue") == current and read(element, "AXSelectedTextRange")
+  if type(range) ~= "table" or range.location ~= caret or range.length ~= 0 then
+    preview.broken = true
+    return false
+  elseif text == shown then
+    return true
+  end
+
+  local same = 0
+  while same < #shown and shown:byte(same + 1) == text:byte(same + 1) do
+    same = same + 1
+  end
+  local first = assert(utf8.offset(shown, 0, same + 1))
+  if first <= #shown then
+    local length = utf16Length(shown:sub(first))
+    local selection = { location = caret - length, length = length }
+    local selected, reason = element:setAttributeValue("AXSelectedTextRange", selection)
+    if not selected then
+      error(reason or "could not select the preview", 0)
+    end
+    local actual = read(element, "AXSelectedTextRange")
+    if not actual or actual.location ~= selection.location or actual.length ~= length then
+      preview.broken = true
+      return false
+    end
+  end
+
+  local written, reason = element:setAttributeValue("AXSelectedText", text:sub(first))
+  if not written then
+    error(reason or "could not write the preview", 0)
+  end
+  -- Chromium and Electron accept the write and ignore it.
+  local after = read(element, "AXValue")
+  if after ~= current then
+    preview.written, preview.shown = true, text
+  end
+  preview.broken = after ~= preview.before .. text .. preview.after
+  return not preview.broken
+end
+
+local function clearPreview()
+  if preview and preview.written then
+    local ok, problem = pcall(show, "")
+    if not ok then
+      fail("preview: " .. tostring(problem))
+    end
+  end
+end
+
+---@param text string
 ---@return string? nowhere Why nothing could take the text.
 local function insert(text)
   if targetError then
@@ -180,6 +290,12 @@ local function insert(text)
     return "no text field is focused"
   elseif element ~= target then
     return "focus moved while transcribing"
+  elseif preview and preview.written then
+    if not show(spaced(text, preview.value, preview.range)) then
+      return "focus or the field changed while transcribing"
+    end
+    preview = nil
+    return
   end
   local role = read(element, "AXRole")
   local value = read(element, "AXValue")
@@ -233,6 +349,7 @@ local function finish(text, saved)
   if not ok then
     fail(tostring(problem) .. (saved and " (the text is in history)" or ""))
   end
+  clearPreview()
   if overlay then
     overlay:delete()
   end
@@ -244,7 +361,7 @@ local function finish(text, saved)
   end
   recorder.cleanup(recording)
   overlay, recording, animation, deadline, started = nil, nil, nil, nil, nil
-  inflight, target, targetError = nil, nil, nil
+  inflight, target, targetError, preview = nil, nil, nil, nil
   state = "idle"
   arm()
   dictation.cancel:disable()
@@ -297,6 +414,17 @@ end
 
 local handlers = {
   onReady = arm,
+  onPartial = function(result)
+    if state ~= "recording" or started ~= result.id or not preview or preview.broken then
+      return
+    end
+    local text = result.text ~= "" and spaced(result.text, preview.value, preview.range) or ""
+    local ok, problem = pcall(show, text)
+    if not ok then
+      preview.broken = true
+      fail("preview: " .. tostring(problem))
+    end
+  end,
   onFinal = function(result)
     local text = result.text ~= "" and result.text or nil
     local saved = settle(result.id, result.text)
@@ -388,7 +516,15 @@ local function toggle()
     local front = hs.application.frontmostApplication()
     app = front and front:bundleID()
     if socket then
-      started, failure = engine:start(capture.pid, app)
+      if config.insert ~= "clipboard" then
+        local ok, field = pcall(previewable, app)
+        if ok then
+          preview = field
+        else
+          fail("preview: " .. tostring(field))
+        end
+      end
+      started, failure = engine:start(capture.pid, app, preview and true or nil)
       if not started then
         fail(tostring(failure))
         return finish()
@@ -463,6 +599,7 @@ dictation.cancel = hs.hotkey.new({}, "escape", finish)
 
 local shutdown = hs.shutdownCallback
 hs.shutdownCallback = function()
+  clearPreview()
   if restore then
     restore.timer:fire()
   end

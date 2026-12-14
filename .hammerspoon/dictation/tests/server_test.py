@@ -1714,7 +1714,8 @@ fed = []  # each feed's `latest`: no more audio queued
 
 
 class Spelled:
-    """A stream whose transcript is its samples as characters; a 0 sample is a pause."""
+    """A stream whose transcript is its samples as characters; a 0 sample is a pause, a backspace
+    revises the last character away."""
 
     def __init__(self):
         self.text = ""
@@ -1722,7 +1723,8 @@ class Spelled:
     def feed(self, samples, latest=True):
         fed.append(latest)
         codes = np.round(samples * 32768).astype(int)
-        self.text += "".join(chr(code) for code in codes if code)
+        for code in codes[codes != 0]:
+            self.text = self.text[:-1] if code == 8 else self.text + chr(code)
         return 0 in codes
 
     def texts(self):
@@ -1778,13 +1780,21 @@ def wav(text):
     return path
 
 
+partials = []
+
+
 def streamed(*items):
     replies = []
     cleaned.clear()
     with contextlib.redirect_stderr(io.StringIO()) as log:
         server.serve(streamer, Events([*items, None]), replies.append)
     assert "Traceback" not in log.getvalue(), log.getvalue()  # a cancel is no bug
-    return [(reply["id"], reply.get("text") or reply["msg"]) for reply in replies]
+    partials[:] = [(reply["id"], reply["text"]) for reply in replies if reply["event"] == "partial"]
+    return [
+        (reply["id"], reply.get("text") or reply["msg"])
+        for reply in replies
+        if reply["event"] != "partial"
+    ]
 
 
 start, end = ("line", None, json.dumps({"id": 1, "pid": 7, "app": "x"})), ("end", 7, None)
@@ -1811,6 +1821,24 @@ print("PASS a stream is told whether more audio is queued, so it encodes only th
 loaded = ("line", None, json.dumps({"id": 2, "wav": wav("Hi there."), "app": "x"}))
 assert streamed(loaded) == [(2, "Hi there.")]
 print("PASS a take recorded while the backend loaded is typed from its wav")
+preview = ("line", None, json.dumps({"id": 1, "pid": 7, "app": "x", "preview": True}))
+revised = ("line", None, json.dumps({"id": 1, "wav": wav("Yo")}))
+check(
+    "a take started with preview sends what it hears each time that changes, empty included;"
+    " one without, none",
+    [
+        (
+            (preview, sound("Hi "), sound("there."), end, stop),
+            ([(1, "Hi there.")], [(1, "Hi"), (1, "Hi there.")]),
+        ),
+        (
+            (preview, sound("Hi"), sound(" "), sound("\b\b\b"), sound("Yo"), end, revised),
+            ([(1, "Yo")], [(1, "Hi"), (1, ""), (1, "Yo")]),
+        ),
+        ((start, sound("Hi "), sound("there."), end, stop), ([(1, "Hi there.")], [])),
+    ],
+    lambda items: (streamed(*items), list(partials)),
+)
 other = ("line", None, json.dumps({"id": 2, "pid": 8}))
 second = ("line", None, json.dumps({"id": 2, "wav": wav("A")}))
 check(

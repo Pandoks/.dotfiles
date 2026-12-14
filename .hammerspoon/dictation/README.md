@@ -39,7 +39,11 @@ or left out is put back as said ("Can you fix it?" for "Can you fix it? Just fix
 whole). A change that can't be put back cleanly, such as one inside a written number ("0.5" as
 "0.05"), a cleanup with no words when more than stalls and fillers were said, or a cleanup that
 fails, types what was heard instead, uncleaned. `history.lua` saves the text and `init.lua` types it
-into the focused field, spaced by `spacing.lua`.
+into the focused field, spaced by `spacing.lua`. With warm streaming Parakeet and
+`insert = "direct"`, a field that takes Accessibility text writes and has nothing selected shows the
+words as they are heard, refreshed about once a second while you speak and at each pause. If the
+field is still focused and unchanged, Stop replaces the preview with the cleaned text and Escape
+removes it. Otherwise the preview stays and Stop copies the cleaned text to the clipboard.
 
 ## Speech models
 
@@ -74,8 +78,8 @@ adapter they fail the load. A plain model types self-corrections as said.
 
 ## Limitations
 
-- Electron/Chromium and Gecko (Firefox) fields, terminals, Messages, and Mail get the text by ⌘V;
-  the clipboard is restored 1 s later (first item only, with an alert).
+- Electron/Chromium and Gecko (Firefox) fields, terminals, Messages, and Mail get no live preview,
+  only the text by ⌘V at stop. The clipboard is restored 1 s later (first item only, with an alert).
 - A read-only text view looks like a terminal, so the ⌘V silently does nothing; every take is still
   saved to `history.directory`. A take the backend fails before hearing anything or never answers
   (it died, or Hammerspoon reloaded), or whose capture failed or didn't finish within 2 s of stop

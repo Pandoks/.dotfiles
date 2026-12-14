@@ -239,8 +239,8 @@ local modules = {
         stop = function(self)
           self.stopped, self.ready = true, false
         end,
-        start = function(_, pid, app)
-          serial, began = serial + 1, { pid = pid, app = app }
+        start = function(_, pid, app, preview)
+          serial, began = serial + 1, { pid = pid, app = app, preview = preview }
           return serial
         end,
         transcribe = function(_, id, wav, app)
@@ -273,35 +273,85 @@ local function app(bundle)
   }
 end
 
--- Chromium ignores writes; a terminal takes none.
+-- AX ranges count UTF-16 units.
+local function units(text)
+  local count = 0
+  for _, code in utf8.codes(text) do
+    count = count + (code > 0xFFFF and 2 or 1)
+  end
+  return count
+end
+
+local function byteAt(text, unit)
+  local count = 0
+  for position, code in utf8.codes(text) do
+    if count == unit then
+      return position
+    end
+    count = count + (code > 0xFFFF and 2 or 1)
+  end
+  return #text + 1
+end
+
+-- Chromium ignores writes; a terminal takes none. A write replaces the selection, caret after it.
 local function field(before, ignoresWrites, unsettable, role)
-  local element = { value = before }
+  local element = { value = before, selection = 0 }
   function element:attributeValue(name)
+    local caret = self.caret or units(self.value)
     return ({
       AXRole = role or "AXTextArea",
+      AXSubrole = self.subrole,
       AXValue = self.value,
-      AXSelectedText = "",
-      AXSelectedTextRange = { location = self.caret or utf8.len(self.value), length = 0 },
+      AXSelectedText = self.value:sub(
+        byteAt(self.value, caret),
+        byteAt(self.value, caret + self.selection) - 1
+      ),
+      AXSelectedTextRange = { location = caret, length = self.selection },
     })[name]
   end
   function element.isAttributeSettable()
     return not unsettable
   end
-  function element:setAttributeValue(_, text)
+  function element:setAttributeValue(name, text)
+    if name == "AXSelectedTextRange" then
+      if not self.ignoresRange then
+        self.caret, self.selection = text.location, text.length
+      end
+      return self
+    end
     self.written = text
     if not ignoresWrites then
-      self.value = self.value .. text
+      local caret = self.caret or units(self.value)
+      self.value = self.value:sub(1, byteAt(self.value, caret) - 1)
+        .. text
+        .. self.value:sub(byteAt(self.value, caret + self.selection))
+      self.caret, self.selection = caret + units(text), 0
     end
     return self
   end
   return element
 end
 
-local function dictate(element)
+local function begin(element)
   alerts, notices, strokes, focus = {}, {}, {}, element
   toggle()
+  return serial
+end
+
+local function heard(id, ...)
+  for _, text in ipairs({ ... }) do
+    handlers.onPartial({ id = id, text = text })
+  end
+end
+
+local function stop()
   toggle()
   deliver()
+end
+
+local function dictate(element)
+  begin(element)
+  stop()
   return serial
 end
 
@@ -535,6 +585,7 @@ end)
 test("a stop ffmpeg doesn't finish in 2 s, slow apps aside, keeps the take and says so", function()
   local count, element, before = wavs(), field("Hi"), #timers
   local system = hs.axuielement.systemWideElement
+  local id = begin(element)
   -- An app slow to answer: every timer started by then comes due first.
   hs.axuielement.systemWideElement = function()
     assert(recording.done, "a slow app kept the take recording")
@@ -543,7 +594,7 @@ test("a stop ffmpeg doesn't finish in 2 s, slow apps aside, keeps the take and s
     end
     return system()
   end
-  local id = dictate(element)
+  stop()
   hs.axuielement.systemWideElement = system
   assert(#alerts == 0, "a slow app used up the 2 s: " .. tostring(alerts[1]))
   local exited = timers[#timers] -- ffmpeg exited in time: its deadline is stopped
@@ -564,6 +615,151 @@ test("a stop ffmpeg doesn't finish in 2 s, slow apps aside, keeps the take and s
   assert(recording.ended, "ffmpeg left running")
   assert(wavs() == count + 1 and not fs.attributes(recorded), "not kept")
   assert(not shown and not armed, "the take did not end")
+end)
+
+test("a warm take previews what is heard at the caret; its final replaces it", function()
+  local element = field("Hi there")
+  element.caret = 2
+  local id = begin(element)
+  assert(began.preview, "the start line asked for no partials")
+  for _, partial in ipairs({
+    "hello wor",
+    "hello world",
+    "hello 😀 world",
+    "hello 😀 café", -- after a 2-unit character
+    "hello 😀 cafè", -- differs inside a character
+    "",
+    "help",
+  }) do
+    local want = partial == "" and "Hi there" or "Hi " .. partial .. " there"
+    heard(id, partial)
+    assert(element.value == want and #alerts == 0, tostring(alerts[1] or element.value))
+    assert(element.caret == units(want) - 6 and element.selection == 0, partial)
+  end
+  focus = field("other")
+  heard(id, "while away")
+  assert(not focus.written and element.value == "Hi help there", "wrote while unfocused")
+  focus = element
+  toggle()
+  heard(id, "stopping")
+  deliver()
+  heard(id, "thinking")
+  assert(element.value == "Hi help there", "wrote a partial after stop: " .. element.value)
+  handlers.onFinal({ id = id, text = "Help." })
+  assert(element.value == "Hi Help. there" and #alerts == 0, tostring(alerts[1] or element.value))
+  assert(#strokes == 0 and clipboard["public.utf8-plain-text"] == "mine", "pasted or copied")
+  assert(saved("Help.") and not saved("help"), "saved a partial, or not the final")
+  local nextId = begin(element)
+  heard(id, "stale")
+  assert(element.value == "Hi Help. there", "stale partial wrote during a new take")
+  heard(nextId, "again")
+  assert(element.value == "Hi Help. again there", element.value)
+  escape()
+end)
+
+test("Escape, no speech, a failed or dead backend, or a reload remove the preview", function()
+  local raw = field("Hi there")
+  raw.caret = 2
+  local id = begin(raw)
+  heard(id, "heard it", "heard")
+  stop()
+  handlers.onError("the cleanup failed", id, "heard it")
+  assert(raw.value == "Hi heard it there", raw.value)
+  for _, ending in ipairs({ "escape", "empty", "failed", "dead", "reload" }) do
+    local element = field("Hi there")
+    element.caret = 2
+    local take = begin(element)
+    heard(take, "gone")
+    assert(element.value == "Hi gone there", ending .. ": not previewed")
+    if ending == "escape" then
+      escape()
+    elseif ending == "empty" then
+      stop()
+      handlers.onFinal({ id = take, text = "" })
+    elseif ending == "failed" then
+      stop()
+      handlers.onError("speech failed", take)
+    elseif ending == "dead" then
+      handlers.onError("exited (code 1)")
+    else
+      hs.shutdownCallback()
+      engines[#engines].stopped, engines[#engines].ready = nil, true
+    end
+    assert(element.value == "Hi there" and element.caret == 2, ending .. ": " .. element.value)
+    if armed then
+      escape() -- a reload's teardown, for the tests after
+    end
+  end
+end)
+
+test("a field edited, moved, left, or ignoring range stops writing; the final is copied", function()
+  for _, case in ipairs({
+    { "edited", value = "Hi hello there!" },
+    { "moved", caret = 0 },
+    { "left", leave = true },
+    { "range ignored", ignoresRange = true },
+  }) do
+    local element = field("Hi there")
+    element.caret, element.ignoresRange = 2, case.ignoresRange
+    local id = begin(element)
+    heard(id, "hello")
+    element.value = case.value or element.value
+    element.caret = case.caret or element.caret
+    if case.leave then
+      focus = field("other")
+    end
+    heard(id, "help", "hello world")
+    stop()
+    handlers.onFinal({ id = id, text = "Hello world." })
+    local left = case.value or "Hi hello there"
+    assert(element.value == left and element.written == " hello", case[1] .. ": " .. element.value)
+    assert(not case.ignoresRange or (element.caret == 8 and element.selection == 0), "caret moved")
+    assert(focus == element or focus.written == nil, "wrote into the field focused instead")
+    assert(
+      notices[1]
+        == "Dictation: copied to the clipboard (focus or the field changed while transcribing)",
+      tostring(notices[1])
+    )
+    assert(
+      clipboard["public.utf8-plain-text"] == "Hello world." and #strokes == 0 and #alerts == 0,
+      tostring(alerts[1] or "pasted")
+    )
+    hs.pasteboard.writeAllData({ ["public.utf8-plain-text"] = "mine" })
+  end
+end)
+
+test("secure, selected, Gecko, clipboard-mode, and loading takes get no preview", function()
+  for _, case in ipairs({
+    { "secure", subrole = "AXSecureTextField" },
+    { "selection", caret = 0, selection = 2 },
+    { "Firefox", bundle = "org.mozilla.firefox" },
+    { "clipboard", insert = "clipboard" },
+    { "loading", ready = false },
+  }) do
+    local element = field("Hi")
+    element.subrole, element.caret, element.selection =
+      case.subrole, case.caret, case.selection or 0
+    frontmost = case.bundle and app(case.bundle) or nil
+    config.insert, engines[#engines].ready, began =
+      case.insert or "direct", case.ready ~= false, nil
+    local id = begin(element)
+    heard(id, "hello")
+    escape()
+    frontmost, config.insert, engines[#engines].ready = nil, "direct", true
+    assert(not (began and began.preview), case[1] .. ": asked for partials")
+    assert(element.value == "Hi" and not element.written, case[1] .. ": previewed")
+  end
+end)
+
+test("a field that ignores the preview (Chromium) gets only the final, pasted once", function()
+  local element = field("Hi", true)
+  local id = begin(element)
+  heard(id, "hello", "hello there")
+  assert(element.written == " hello", "kept writing after an ignored write")
+  stop()
+  handlers.onFinal({ id = id, text = "you" })
+  assert(#strokes == 1 and clipboard["public.utf8-plain-text"] == " you", tostring(strokes[2]))
+  timers[#timers]()
 end)
 
 test("config.lua's settings replace the defaults, its words sent as one map", function()
