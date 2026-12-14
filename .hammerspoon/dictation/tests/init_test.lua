@@ -728,6 +728,29 @@ test("a field edited, moved, left, or ignoring range stops writing; the final is
   end
 end)
 
+test("returning to the preview after stop leaves it in place and copies the final", function()
+  local original, other = field("Hi"), field("Other")
+  local id = begin(original)
+  heard(id, "there")
+  focus = other
+  stop()
+  focus = original
+  handlers.onFinal({ id = id, text = "There." })
+  assert(original.value == "Hi there" and not other.written, original.value)
+  assert(clipboard["public.utf8-plain-text"] == "There.", "lost the final")
+  hs.pasteboard.writeAllData({ ["public.utf8-plain-text"] = "mine" })
+end)
+
+test("a revision back to empty leaves delivery to the field at stop", function()
+  local original = field("Hi")
+  local id = begin(original)
+  heard(id, "there", "")
+  focus = field("Other")
+  stop()
+  handlers.onFinal({ id = id, text = "There." })
+  assert(original.value == "Hi" and focus.value == "Other There.", focus.value)
+end)
+
 test("secure, selected, Gecko, clipboard-mode, and loading takes get no preview", function()
   for _, case in ipairs({
     { "secure", subrole = "AXSecureTextField" },
@@ -887,6 +910,23 @@ test("a field that hides its value, can't be read, or rejects the write is never
       }
     end
   end
+  for _, atStop in ipairs({ true, false }) do
+    local element = field("Hi")
+    local id = begin(element)
+    heard(id, "there")
+    if atStop then
+      unreadable()
+    else
+      function element.setAttributeValue()
+        return nil, "Messaging failed"
+      end
+    end
+    stop()
+    hs.axuielement.systemWideElement = system
+    handlers.onFinal({ id = id, text = "kept" })
+    assert(element.value == "Hi there" and #alerts == 1, "erased the preview or alerted twice")
+  end
+
   for _, case in ipairs({
     {
       "no text field is focused",

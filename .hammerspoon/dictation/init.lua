@@ -262,7 +262,7 @@ local function show(text)
   -- Chromium and Electron accept the write and ignore it.
   local after = read(element, "AXValue")
   if after ~= current then
-    preview.written, preview.shown = true, text
+    preview.written, preview.shown = after ~= preview.value, text
   end
   preview.broken = after ~= preview.before .. text .. preview.after
   return not preview.broken
@@ -294,7 +294,6 @@ local function insert(text)
     if not show(spaced(text, preview.value, preview.range)) then
       return "focus or the field changed while transcribing"
     end
-    preview = nil
     return
   end
   local role = read(element, "AXRole")
@@ -345,11 +344,12 @@ local function finish(text, saved)
       ok = hs.pasteboard.setContents(text)
       copied, problem = ok and problem, problem .. "; could not write clipboard"
     end
+  else
+    clearPreview()
   end
   if not ok then
     fail(tostring(problem) .. (saved and " (the text is in history)" or ""))
   end
-  clearPreview()
   if overlay then
     overlay:delete()
   end
