@@ -15,6 +15,11 @@ sh "$script"
 
 [bootstrap.hooks.post-packages]
 run = '''
+if command -v pacman > /dev/null && ! command -v yay > /dev/null && ! command -v paru > /dev/null; then
+  mise install github:Jguer/yay@latest
+  PATH="$(mise where github:Jguer/yay@latest):$PATH" mise bootstrap packages apply --manager aur --yes
+fi
+
 [ -d /run/systemd/system ] || exit 0
 systemctl is-enabled --quiet docker && systemctl is-active --quiet docker || sudo systemctl enable --now docker
 '''
@@ -66,6 +71,8 @@ protonvpn = { uris = "https://repo.protonvpn.com/debian", suites = "stable", key
 "apt:docker-buildx-plugin" = "latest"
 "apt:docker-compose-plugin" = "latest"
 "apt:proton-vpn-cli" = "latest"
+"apt:claude-desktop" = "latest"
+"apt:chatgpt" = "latest"
 
 "pacman:zsh" = "latest"
 "pacman:curl" = "latest"
@@ -80,11 +87,15 @@ protonvpn = { uris = "https://repo.protonvpn.com/debian", suites = "stable", key
 "pacman:ghostty" = "latest"
 "pacman:ttf-hack-nerd" = "latest"
 "pacman:opencode-desktop" = "latest"
+"pacman:vulkan-swrast" = "latest"
 "pacman:docker" = "latest"
 "pacman:containerd" = "latest"
 "pacman:docker-buildx" = "latest"
 "pacman:docker-compose" = "latest"
 "pacman:proton-vpn-cli" = "latest"
+
+"aur:claude-desktop" = "latest"
+"aur:chatgpt-desktop" = "latest"
 
 [bootstrap.directories."/etc/udev/rules.d"]
 
