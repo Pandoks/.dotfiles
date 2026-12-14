@@ -94,11 +94,6 @@ These defaults yield to a project's AGENTS.md or my chat message.
 - For each agent you start, choose its model and effort from the work it will do unless I named a
   model, and state both when you start it. Use other providers' models when the harness can start
   them, else your own. Split jobs whose parts get different choices; examples aren't exhaustive.
-- **Thread lead:** the model running the thread I talk to leads that thread and never tries to
-  replace itself. When picking a lead for a new thread or sub-lead, default to GPT-6.3 Astra for
-  most structured swarms, Gemini 4 Neon for multi-day or messy open-ended work, and Claude Fable 5.2
-  when product or architectural taste matters most. Every lead routes workers the same way and makes
-  the final call.
 - Which model to use:
   - **GPT-6.3 Astra:** default for writing code: implementation, PR fixes, bug hunts, UI, and
     structured swarms. 400K+ context. Not an automatic PR reviewer.
@@ -111,10 +106,6 @@ These defaults yield to a project's AGENTS.md or my chat message.
     reviewer from a second model family.
   - **Reviews:** the reviewer comes from a different model family than the writer. Cap reviews at 3
     rounds. Councils use different model families, never copies of one model.
-- **Astra `persistent` mode:** allowed (not required) only for a long, bounded, checkable job with a
-  deadline and a verifiable finish, never open-ended work. The run stops at success or the deadline
-  and reports what's left, and the lead follows it with an independent review from another model
-  family.
 - Effort rises as the work gets harder, longer, or less likely to have its mistakes caught, using
   the nearest level the model supports:
   - `low`: quick, mechanical steps, such as searching code or logs, reading docs, or mass renames.
