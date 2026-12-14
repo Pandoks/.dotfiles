@@ -39,7 +39,13 @@ or left out is put back as said ("Can you fix it?" for "Can you fix it? Just fix
 whole). A change that can't be put back cleanly, such as one inside a written number ("0.5" as
 "0.05"), a cleanup with no words when more than stalls and fillers were said, or a cleanup that
 fails, types what was heard instead, uncleaned. `history.lua` saves the text and `init.lua` types it
-into the focused field, spaced by `spacing.lua`.
+into the focused field, spaced by `spacing.lua`. `learning.lua` then watches the inserted span for
+20 s through macOS Accessibility notifications. Fix one spelling or joined name and pause 1 s (for
+example `sky light` → `SkyLite`) to save the correction for that app in
+`history.directory/learned.json`, applied on later takes there without reloading (never overriding
+`config.lua` words). A toast stays up for 6 s. Clicking it removes or restores that `learned.json`
+entry, keeps your text and app focus, and stops watching the take (reverting or re-editing that word
+during the 20 s window also undoes it).
 
 ## Speech models
 
@@ -85,6 +91,13 @@ adapter they fail the load. A plain model types self-corrections as said.
   (M5).
 - A take started while the models load again after an unload (about 4 s on an M5) is transcribed
   whole at its stop, not while you speak: the pill thinks until its text is typed.
+- Automatic spelling learning only watches the latest take when it starts and finishes in the same
+  app and Accessibility confirms the inserted span within 1.5 s. It stays active for 20 s for a
+  single 2–32 character fix (up to 3 words joined into one name), saved and applied per app, and
+  stops on focus loss, a new take, edits outside that fix, timeout, or reload. It skips clipboard
+  delivery, fields macOS marks as secure (`AXSecureTextField` or Secure Input), the seven terminals
+  listed in `learning.lua` (Terminal, iTerm2, Ghostty, Warp, kitty, Alacritty, WezTerm), and fields
+  whose text or selection Accessibility cannot read.
 - Alerts show up to 3 lines of a failure's first line; the rest is in the Hammerspoon console and
   `~/Library/Logs/Hammerspoon/config.log`.
 

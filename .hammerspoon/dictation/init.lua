@@ -1,6 +1,7 @@
 local Engine = require("dictation.engine")
 local Overlay = require("dictation.overlay")
 local history = require("dictation.history")
+local learning = require("dictation.learning")
 local logger = require("lib.logger")
 local recorder = require("dictation.recorder")
 local spaced = require("dictation.spacing")
@@ -79,6 +80,7 @@ local wavs = {}
 local restore
 -- nil while unloaded.
 local engine, unload
+local learner = learning.new(config.history.directory)
 
 -- Unloads the models after `unloadMinutes` without a take; a crashed backend stays down.
 local function arm()
@@ -190,9 +192,18 @@ local function insert(text)
   if type(value) == "string" and bundle ~= "com.mitchellh.ghostty" then
     text = spaced(text, value, range)
   end
+  local function delivered()
+    if bundle and bundle == app then
+      local ok = pcall(learner.watch, learner, engine, front, element, value, range, text)
+      if not ok then
+        learner:stop()
+      end
+    end
+  end
   -- Mail's compose body is an editable page: its value is settable, its selection is not.
   if role == "AXWebArea" and read(element, "AXValue", true) then
-    return paste(text)
+    paste(text)
+    return delivered()
   end
   -- Chromium also takes (and drops) text writes on sliders, buttons, toolbars.
   if role ~= "AXTextField" and role ~= "AXTextArea" and role ~= "AXComboBox" then
@@ -200,7 +211,8 @@ local function insert(text)
   end
   -- Terminals and Messages take no writes; read-only views look alike and ignore ⌘V.
   if not read(element, "AXSelectedText", true) or gecko[bundle] then
-    return paste(text)
+    paste(text)
+    return delivered()
   end
   if type(value) ~= "string" then
     error("no text field is focused", 0)
@@ -214,6 +226,7 @@ local function insert(text)
   if read(element, "AXValue") == value and selected ~= text then
     paste(text)
   end
+  delivered()
 end
 
 ---@param text? string
@@ -297,6 +310,9 @@ end
 
 local handlers = {
   onReady = arm,
+  onEdit = function(event)
+    learner:accept(event)
+  end,
   onFinal = function(result)
     local text = result.text ~= "" and result.text or nil
     local saved = settle(result.id, result.text)
@@ -363,6 +379,7 @@ local function toggle()
       fail("allow Accessibility access in System Settings")
       return
     end
+    learner:stop()
     if not engine then
       engine, problem = Engine.new(config, handlers)
       if not engine then
@@ -388,7 +405,7 @@ local function toggle()
     local front = hs.application.frontmostApplication()
     app = front and front:bundleID()
     if socket then
-      started, failure = engine:start(capture.pid, app)
+      started, failure = engine:start(capture.pid, app, learner.words[app])
       if not started then
         fail(tostring(failure))
         return finish()
@@ -432,7 +449,7 @@ local function toggle()
         )
         return finish()
       end
-      local sent, refused = engine:transcribe(id, wav, app)
+      local sent, refused = engine:transcribe(id, wav, app, learner.words[app])
       if not sent then
         fail(tostring(refused))
         salvage()
@@ -463,6 +480,7 @@ dictation.cancel = hs.hotkey.new({}, "escape", finish)
 
 local shutdown = hs.shutdownCallback
 hs.shutdownCallback = function()
+  learner:stop()
   if restore then
     restore.timer:fire()
   end

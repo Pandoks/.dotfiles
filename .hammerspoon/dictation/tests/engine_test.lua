@@ -144,18 +144,22 @@ test("a line waits until the backend has read the one before it, never written o
   assert(argv[3] == backend.socket and backend.socket:find("^/T/dictation%-"), tostring(argv[3]))
   feed(nil, '{"event":"ready"}\n', "")
   inputs = {}
-  local first = assert(backend:start(4242, "com.apple.Notes"))
+  local first = assert(backend:start(4242, "com.apple.Notes", { skylight = "SkyLight" }))
   assert(backend:transcribe(first, "/tmp/a.wav"))
   local second = assert(backend:start(4343))
   assert(first ~= second, "two takes share an id")
   assert(#inputs == 1, "a second line written before the first was read")
+  assert(inputs[1].learned.skylight == "SkyLight" and not argv[2]:find("SkyLight"))
   assert(inputs[1].pid == 4242 and inputs[1].app == "com.apple.Notes", "wrong start line")
   feed(nil, '{"event":"final","id":' .. first .. ',"text":"a"}\n', "")
   assert(#inputs == 1, "a reply, not a read, sent the next line")
   feed(nil, '{"event":"rece', "")
   feed(nil, 'ived"}\n', "")
   assert(#inputs == 2 and inputs[2].id == first and inputs[2].wav == "/tmp/a.wav", "lost a line")
-  assert(inputs[2].pid == nil and inputs[2].app == nil, "the stop line is not {id, wav}")
+  assert(
+    not inputs[2].learned and not inputs[2].pid and not inputs[2].app,
+    "the stop line is not {id, wav}"
+  )
   feed(nil, '{"event":"received"}\n', "")
   assert(#inputs == 3 and inputs[3].id == second and inputs[3].pid == 4343, "lost a take")
   feed(nil, '{"event":"received"}\n', "")
@@ -174,7 +178,8 @@ test("lines sent while the backend loads go out once it is ready, one at a time"
   }))
   local feed = assert(output, "no backend task")
   inputs = {}
-  local first = assert(backend:transcribe(nil, "/tmp/a.wav", "com.apple.Notes"))
+  local first =
+    assert(backend:transcribe(nil, "/tmp/a.wav", "com.apple.Notes", { skylight = "SkyLight" }))
   local second = assert(backend:transcribe(nil, "/tmp/b.wav", "com.x"))
   assert(first ~= second, "two takes share an id")
   assert(#inputs == 0, "a line written before the backend loaded")
@@ -182,6 +187,7 @@ test("lines sent while the backend loads go out once it is ready, one at a time"
   assert(#inputs == 1, "the queued lines did not go out one at a time")
   assert(readies == 1, "onReady ran " .. readies .. " times")
   local line = inputs[1]
+  assert(line.learned.skylight == "SkyLight")
   assert(
     line.id == first and line.wav == "/tmp/a.wav" and line.app == "com.apple.Notes",
     "wrong line"
@@ -224,6 +230,23 @@ end)
 test("a config JSON cannot encode starts no backend and says why", function()
   local backend, problem = engine.new({ minLevel = 0 / 0 }, {})
   assert(not backend and tostring(problem):find("JSON", 1, true), tostring(problem))
+end)
+
+test("edit replies are separate from takes and private to stdin", function()
+  local reply
+  local backend = assert(engine.new({}, {
+    onEdit = function(event)
+      reply = event
+    end,
+  }))
+  local feed = assert(output)
+  feed(nil, '{"event":"ready"}\n', "")
+  local id = backend:edit("com.x", "ghosty", "Ghostty")
+  local line = inputs[#inputs]
+  assert(line.app == "com.x" and line.original == "ghosty" and line.edited == "Ghostty")
+  assert(not argv[2]:find("Ghostty"))
+  feed(nil, '{"event":"edit","id":' .. id .. ',"correction":{"right":"Ghostty"}}\n', "")
+  assert(reply.id == id and reply.correction.right == "Ghostty")
 end)
 
 print("RESULT " .. passed .. " passed, 0 failed")
