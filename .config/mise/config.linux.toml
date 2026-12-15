@@ -47,6 +47,8 @@ MISE_GLOBAL_CONFIG_FILE="$laptop_config" mise --cd / bootstrap --yes
 
 [bootstrap.apt.sources]
 protonvpn = { uris = "https://repo.protonvpn.com/debian", suites = "stable", key = "https://repo.protonvpn.com/debian/public_key.asc", fingerprint = "84B0D3492C76C9C6F5873C18EDA3E22630349F1C" }
+claude-desktop = { uris = "https://downloads.claude.ai/claude-desktop/apt/stable", suites = "stable", key = "https://downloads.claude.ai/claude-desktop/key.asc", fingerprint = "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE" }
+chatgpt = { uris = "https://persistent.oaistatic.com/codex-app-prod/linux/deb", suites = "stable", architectures = "amd64 arm64", key = "https://persistent.oaistatic.com/codex-app-prod/linux/repository-signing-key.gpg", fingerprint = "3BFA0E4AE8B8CC16A2D9BA684A3B4A566C4660E4" }
 
 [bootstrap.packages]
 "apt:zsh" = "latest"
@@ -98,6 +100,15 @@ protonvpn = { uris = "https://repo.protonvpn.com/debian", suites = "stable", key
 content = '''
 SUBSYSTEM=="usb", ATTR{idVendor}=="2c97", MODE="0666"
 '''
+
+# Stop chatgpt's postinst from adding a duplicate apt source with a different Signed-By
+[bootstrap.files."/etc/default/chatgpt"]
+phase = "pre-packages"
+template = true
+remove_empty = true
+content = '''
+{% if "/etc/apt" is dir %}repo_add_once="false"
+{% endif %}'''
 
 [bootstrap.linux.systemd.units.beszel-agent]
 description = "Beszel Agent"
