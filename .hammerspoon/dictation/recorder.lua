@@ -180,32 +180,43 @@ function recorder.analyze(recording)
   end
   -- Full at ~11 dB over the room.
   local gain = math.max(0, math.min(1, (level - (recording.floor or level) - 0.08) / 0.2))
+
   local loudest, peaks = 0, recording.peaks
+  local recent, averages = recording.recent, recording.averages
+  local current, background = 0, 0
   for band = 1, #bands do
     peaks[band] = math.max((peaks[band] or 1e-4) * 0.999, bands[band])
     loudest = math.max(loudest, peaks[band])
+    if level > 0 then
+      local previous = recent[band] or bands[band]
+      recent[band] = previous + (bands[band] - previous) * 0.25
+      averages[band] = averages[band] or bands[band]
+
+      local width = recording.bins[band] - recording.bins[band - 1]
+      current = current + recent[band] * width
+      background = background + averages[band] * width
+    end
   end
 
+  -- Discount a volume increase shared across the spectrum before boosting individual bands.
+  local scale = math.max(1, current / (background + 1e-6))
   if level > 0 then
     recording.frames = recording.frames + 1
   end
   for band = 1, #bands do
     local bandGain = gain
     if level > 0 then
-      local recent = recording.recent[band] or bands[band]
-      local average = recording.averages[band] or bands[band]
-      recent = recent + (bands[band] - recent) * 0.25
-      recording.recent[band] = recent
-
       -- Wider bands average more bins, so smaller rises stand out above random noise.
       local width = recording.bins[band] - recording.bins[band - 1]
-      local rise = (recent / (average + 1e-6) - 1) * math.sqrt(width)
+      local average = averages[band]
+      local room = average * scale
+      local rise = (recent[band] / (room + 1e-6) - 1) * math.sqrt(width)
       bandGain = math.max(gain, math.min(1, (rise - 0.55) * 4))
 
-      -- Learn the room quickly at first, then slowly during a rise so sustained speech stays visible.
-      local weight = recording.frames <= 15 and 1 / recording.frames
-        or (rise > 0.25 and 0.002 or 0.025)
-      recording.averages[band] = average + (bands[band] - average) * weight
+      -- Only slow learning for the excess above the room, or a volume step looks like speech.
+      local weight = recording.frames <= 15 and 1 / recording.frames or 0.025
+      local bandWeight = recording.frames > 15 and rise > 0.25 and 0.002 or weight
+      averages[band] = average + (room - average) * weight + (bands[band] - room) * bandWeight
     end
 
     -- The first word after silence would otherwise fill every band.

@@ -108,22 +108,23 @@ test("the bars follow the room: flat once it is steady, up for quiet speech over
   assert(recorder.analyze(recording)[4] > 0, "quiet speech left the bars flat")
 end)
 
-test("a quieter tone stays visible over steady rumble and hiss", function()
+test("a quieter tone stays visible when rumble and hiss get louder", function()
   local recording = assert(recorder.start(15, backend, error))
   math.randomseed(42)
   local samples = {}
   for frame = 1, 450 do
+    local volume = frame > 225 and 1.25 or 1
     local talking = frame > 300 and frame <= 390
     for sample = 1, 512 do
       local phase = ((frame - 1) * 512 + sample) * 2 * math.pi / 16000
       local room = 0.04 * math.sin(125 * phase) + 0.02 * (math.random() - 0.5)
       local voice = talking and 0.015 * math.sin(440 * phase) or 0
-      samples[sample] = string.pack("<i2", math.floor((room + voice) * 32767))
+      samples[sample] = string.pack("<i2", math.floor((volume * room + voice) * 32767))
     end
     receive(table.concat(samples))
     local bands = recorder.analyze(recording)
     if frame > 150 and frame <= 300 or frame > 420 then
-      assert(math.max(table.unpack(bands)) < 0.1, "steady noise lit the bars at " .. frame)
+      assert(math.max(table.unpack(bands)) < 0.1, "background noise lit the bars at " .. frame)
     elseif frame > 310 and talking then
       assert(bands[6] > 0.2, "rumble hid the quieter tone at " .. frame)
       assert(bands[2] == 0, "the unchanged rumble lit up too")
