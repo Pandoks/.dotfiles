@@ -1,6 +1,7 @@
 local Engine = require("dictation.engine")
 local Overlay = require("dictation.overlay")
 local history = require("dictation.history")
+local learning = require("dictation.learning")
 local logger = require("lib.logger")
 local recorder = require("dictation.recorder")
 local spaced = require("dictation.spacing")
@@ -81,6 +82,7 @@ local wavs = {}
 local restore
 -- nil while unloaded.
 local engine, unload
+local learner = learning.new(config.history.directory)
 
 -- Unloads the models after `unloadMinutes` without a take; a crashed backend stays down.
 local function arm()
@@ -179,6 +181,18 @@ local function utf16Length(text)
   return assert(utf8.len(text)) + select(2, text:gsub("[\240-\244]", ""))
 end
 
+local function byteIndex(value, location)
+  local remaining, start = location, 1
+  for position in value:gmatch("()[\240-\244]") do
+    local ahead = assert(utf8.len(value, start, position - 1))
+    if ahead >= remaining then
+      break
+    end
+    remaining, start = remaining - ahead - 2, position + 4
+  end
+  return remaining >= 0 and utf8.offset(value, remaining + 1, start)
+end
+
 local function previewable()
   local element = focused()
   if
@@ -220,15 +234,7 @@ local function previewable()
     return nil
   end
 
-  local remaining, start = location, 1
-  for position in value:gmatch("()[\240-\244]") do
-    local ahead = assert(utf8.len(value, start, position - 1))
-    if ahead >= remaining then
-      break
-    end
-    remaining, start = remaining - ahead - 2, position + 4
-  end
-  local split = remaining >= 0 and utf8.offset(value, remaining + 1, start)
+  local split = byteIndex(value, location)
   if not split then
     return nil
   end
@@ -260,15 +266,8 @@ local function show(text, active)
   local range = read(element, "AXSelectedTextRange")
   local intact = type(range) == "table" and range.location == caret and range.length == 0
   local value = intact and read(element, "AXValue")
-  if preview.replace and type(value) == "string" and value ~= preview.current then
-    -- Empty web editors can lose their placeholder newline and normalize spaces inside the edit.
-    if preview.value == "\n" and preview.before == "" and value:sub(-1) ~= "\n" then
-      value = value .. "\n"
-    end
-    local inserted = value:sub(#preview.before + 1, #value - #preview.after)
-    if inserted:gsub("\u{a0}", " ") == shown then
-      preview.current = preview.before .. inserted .. preview.after
-    end
+  if value ~= preview.current then
+    value = learning.normalize(preview, value)
   end
   if value ~= preview.current then
     preview.broken = true
@@ -345,24 +344,50 @@ local function insert(text)
     return "no text field is focused"
   elseif element ~= target then
     return "focus moved while transcribing"
-  elseif preview and preview.written then
+  end
+  local front = hs.application.frontmostApplication()
+  local bundle = front and front:bundleID()
+  local function delivered(field, previous)
+    if field and bundle and bundle == app then
+      local ok = pcall(learner.watch, learner, engine, front, field, previous)
+      if not ok then
+        learner:stop()
+      end
+    end
+  end
+
+  if preview and preview.written then
+    local previous = preview.current
     if not show(text, element) then
       return "focus or the field changed while transcribing"
     end
-    return
+    return delivered(preview, previous)
   end
   local role = read(element, "AXRole")
   local value = read(element, "AXValue")
   local range = read(element, "AXSelectedTextRange")
-  local front = hs.application.frontmostApplication()
-  local bundle = front and front:bundleID()
+  local field
   -- Unspaced where the value is hidden, or is Ghostty's whole screen at {0, 0}.
   if type(value) == "string" and bundle ~= "com.mitchellh.ghostty" then
     text = spaced(text, value, range)
+    if type(range) == "table" and range.location and range.length then
+      local first = byteIndex(value, range.location)
+      local last = range.length == 0 and first or byteIndex(value, range.location + range.length)
+      if first and last then
+        field = {
+          element = element,
+          value = value,
+          before = value:sub(1, first - 1),
+          after = value:sub(last),
+          shown = text,
+        }
+      end
+    end
   end
   -- Mail's compose body is an editable page: its value is settable, its selection is not.
   if role == "AXWebArea" and read(element, "AXValue", true) then
-    return paste(text)
+    paste(text)
+    return delivered(field, value)
   end
   -- Chromium also takes (and drops) text writes on sliders, buttons, toolbars.
   if not textRoles[role] then
@@ -370,7 +395,8 @@ local function insert(text)
   end
   -- Terminals and Messages take no writes; read-only views look alike and ignore ⌘V.
   if not read(element, "AXSelectedText", true) or gecko[bundle] then
-    return paste(text)
+    paste(text)
+    return delivered(field, value)
   end
   if type(value) ~= "string" then
     error("no text field is focused", 0)
@@ -384,6 +410,7 @@ local function insert(text)
   if read(element, "AXValue") == value and selected ~= text then
     paste(text)
   end
+  delivered(field, value)
 end
 
 ---@param text? string
@@ -469,6 +496,9 @@ end
 
 local handlers = {
   onReady = arm,
+  onEdit = function(event)
+    learner:accept(event)
+  end,
   onPartial = function(result)
     if state == "recording" and started == result.id then
       updatePreview(result.text)
@@ -540,6 +570,7 @@ local function toggle()
       fail("allow Accessibility access in System Settings")
       return
     end
+    learner:stop()
     if not engine then
       engine, problem = Engine.new(config, handlers)
       if not engine then
@@ -595,6 +626,7 @@ local function toggle()
   elseif state == "recording" then
     state = "thinking"
     local pill, id = overlay, started
+    local learned
     recorder.stop(recording, function(wav, peak, duration)
       assert(deadline):stop()
       deadline = nil
@@ -617,7 +649,7 @@ local function toggle()
         )
         return finish()
       end
-      local sent, refused = engine:transcribe(id, wav, app)
+      local sent, refused = engine:transcribe(id, wav, app, learned)
       if not sent then
         fail(tostring(refused))
         salvage()
@@ -628,6 +660,12 @@ local function toggle()
     end)
     -- After SIGINT, so a slow app cannot extend the take.
     target, targetError = focused()
+    if target and config.insert ~= "clipboard" and learner.words[app] then
+      local front = hs.application.frontmostApplication()
+      if front and front:bundleID() == app then
+        learned = learner.words[app]
+      end
+    end
     -- An unplugged mic makes ffmpeg ignore SIGINT; counted from here, as focused() can block.
     deadline = hs.timer.doAfter(2, function()
       fail("the recording did not finish in 2 s")
@@ -648,6 +686,7 @@ dictation.cancel = hs.hotkey.new({}, "escape", finish)
 
 local shutdown = hs.shutdownCallback
 hs.shutdownCallback = function()
+  learner:stop()
   updatePreview()
   if restore then
     restore.timer:fire()

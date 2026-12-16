@@ -1,8 +1,10 @@
 local root, frameworks, scratch = arg[1], arg[2], arg[3]
 local fs = assert(package.loadlib(frameworks .. "/hs/libfs.dylib", "luaopen_hs_libfs"))()
+local json = assert(package.loadlib(frameworks .. "/hs/libjson.dylib", "luaopen_hs_libjson"))()
 package.path = root .. "/../?.lua;" .. package.path
-local passed, alerts, notices, strokes, timers, changes, takeCount, serial =
-  0, {}, {}, {}, {}, 0, 0, 0
+local passed, alerts, notices, toastRecords, strokes, timers, changes, takeCount, serial =
+  0, {}, {}, {}, {}, {}, 0, 0, 0
+local observer, edit, secure
 local toggle, escape, handlers, deliver, focus, frontmost, recorded, sent, ipcDead, began, vanished
 local settings, recording, loading
 local engines, unloads = {}, {}
@@ -43,6 +45,7 @@ mine.cleanup, mine.speech, mine.theme = false, { model = "mine" }, "flat"
 config.history.directory, config.minDuration, config.minLevel = directory, 0, 0
 local hs = {
   fs = fs,
+  json = json,
   alert = {
     show = function(message)
       alerts[#alerts + 1] = message
@@ -121,6 +124,28 @@ local hs = {
         end,
       }
     end,
+    applicationElement = function(application)
+      return application and application.element
+    end,
+    observer = {
+      new = function()
+        observer = {
+          callback = function(self, handler)
+            self.handler = handler
+          end,
+          addWatcher = function(self, _, name)
+            self[name] = true
+          end,
+          start = function(self)
+            self.running = true
+          end,
+          stop = function(self)
+            self.running = false
+          end,
+        }
+        return observer
+      end,
+    },
   },
   pasteboard = {
     readAllData = function()
@@ -142,6 +167,9 @@ local hs = {
     end,
   },
   eventtap = {
+    isSecureInputEnabled = function()
+      return secure
+    end,
     keyStroke = function(mods, key)
       strokes[#strokes + 1] = mods[1] .. "+" .. key
     end,
@@ -175,10 +203,13 @@ local modules = {
     end,
   }),
   ["lib.toast"] = {
-    show = function(message)
+    show = function(message, options)
       assert(not unshowable, "the toast raised")
       notices[#notices + 1] = message
+      toastRecords[#toastRecords + 1] = { text = message, options = options or {} }
+      return tostring(#toastRecords)
     end,
+    close = function() end,
   },
   ["dictation.spacing"] = import("spacing", {}),
   ["dictation.history"] = import("history", { hs = { fs = fs } }),
@@ -239,16 +270,21 @@ local modules = {
         stop = function(self)
           self.stopped, self.ready = true, false
         end,
+        edit = function(_, app, original, edited)
+          serial = serial + 1
+          edit = { id = serial, app = app, original = original, edited = edited }
+          return serial
+        end,
         start = function(_, pid, app, preview)
           serial, began = serial + 1, { pid = pid, app = app, preview = preview }
           return serial
         end,
-        transcribe = function(_, id, wav, app)
+        transcribe = function(_, id, wav, app, learned)
           if id then
             assert(id == serial, "a stop line for another take")
-            sent = { wav = wav, app = began.app, pid = began.pid }
+            sent = { wav = wav, app = began.app, pid = began.pid, learned = learned }
           else
-            serial, sent = serial + 1, { wav = wav, app = app }
+            serial, sent = serial + 1, { wav = wav, app = app, learned = learned }
           end
           return serial
         end,
@@ -257,6 +293,13 @@ local modules = {
     end,
   },
 }
+modules["dictation.learning"] = import("learning", {
+  hs = hs,
+  print = function() end,
+  require = function(name)
+    return modules[name]
+  end,
+})
 import("init", {
   hs = hs,
   print = function() end,
@@ -265,10 +308,14 @@ import("init", {
   end,
 })
 
-local function app(bundle)
+local function app(bundle, pid)
   return {
+    element = pid and { kind = "app", pid = pid } or nil,
     bundleID = function()
       return bundle
+    end,
+    pid = function()
+      return pid
     end,
   }
 end
@@ -831,7 +878,6 @@ test("a field that ignores the preview (Chromium) gets only the final, pasted on
 end)
 
 test("config.lua's settings replace the defaults, its words sent as one map", function()
-  local json = assert(package.loadlib(frameworks .. "/hs/libjson.dylib", "luaopen_hs_libjson"))()
   local decoded = json.decode(assert(json.encode(settings)))
   assert(decoded.speech.revision == nil and decoded.cleanup == false, "a setting merged")
   assert(next(decoded.words.Slack) == nil, json.encode(decoded.words))
@@ -1279,6 +1325,248 @@ test("a take that can't move into history is left where the alert says", functio
   assert(ok, problem)
   assert(tostring(alerts[2]):find("could not keep " .. recorded, 1, true), tostring(alerts[2]))
   assert(fs.attributes(recorded), "the recording was deleted")
+end)
+
+local notes = app("com.apple.Notes", 501)
+local function change(text)
+  focus.value = text
+  assert(observer.running and observer.AXValueChanged)
+  observer.handler(observer, focus, "AXValueChanged")
+end
+
+local function correct(text, wrong, right, offset)
+  edit = nil
+  change(text)
+  timers[#timers]()
+  assert(edit and edit.app == notes:bundleID(), "no edit submitted")
+  handlers.onEdit({
+    id = edit.id,
+    correction = { wrong = wrong, key = wrong:lower(), right = right, offset = offset },
+  })
+end
+
+test("learning follows the final replacement, never the live preview", function()
+  frontmost = notes
+  local element = field("👋  today")
+  element.caret = 3
+  local prior = observer
+  local id = begin(element)
+  heard(id, "sky", "sky lights")
+  assert(observer == prior and element.value == "👋 sky lights today")
+  stop()
+  handlers.onFinal({ id = id, text = "sky light" })
+  assert(element.value == "👋 sky light today")
+  assert(observer and observer ~= prior and observer.running, "final replacement not watched")
+  correct("👋 SkyLite today", "sky light", "SkyLite", 0)
+  assert(edit.original == "sky light" and edit.edited == "SkyLite")
+  toastRecords[#toastRecords].options.onClick()
+end)
+
+test("a delayed web final must replace the preview before any edits count", function()
+  frontmost = notes
+  local element = field("\n", true)
+  element.replace, element.caret = true, 0
+  function element:parameterizedAttributeValue()
+    return true
+  end
+  local id = begin(element)
+  heard(id, "sky lights")
+  element.value, element.caret = "sky\u{a0}lights", 10
+  stop()
+  handlers.onFinal({ id = id, text = "sky light" })
+  local prior = edit
+  change("sky\u{a0}light")
+  assert(edit == prior)
+  correct("SkyLite", "sky light", "SkyLite", 0)
+  assert(edit.original == "sky light" and edit.edited == "SkyLite")
+  toastRecords[#toastRecords].options.onClick()
+end)
+
+test(
+  "submit and later edits keep a correction, which newer spellings supersede until undo",
+  function()
+    frontmost = notes
+    local element = field("Private")
+    handlers.onFinal({ id = dictate(element), text = "sky light today" })
+    correct("Private SkyLite today", "sky light", "SkyLite", 1)
+    assert(edit.original == " sky light today" and edit.edited == " SkyLite today")
+    local toast = toastRecords[#toastRecords]
+    assert(toast.text:find("sky light → SkyLite", 1, true))
+    change("Private SkyLite tomorrow")
+    assert(not observer.running)
+    handlers.onFinal({ id = dictate(field("")), text = "SkyLite" })
+    assert(sent.learned["sky light"] == "SkyLite")
+    correct("SkyLight", "SkyLite", "SkyLight", 0)
+    local undo = toastRecords[#toastRecords].options.onClick
+    change("")
+    assert(not observer.running)
+    toast.options.onClick()
+    handlers.onFinal({ id = dictate(field("")), text = "SkyLight" })
+    assert(sent.learned["sky light"] == "SkyLight" and not sent.learned.skylite)
+    toggle()
+    undo()
+    assert(focus.value == "SkyLight")
+    toggle()
+    deliver()
+    assert(sent.learned["sky light"] == "SkyLite", "recording kept the undone spelling")
+    handlers.onFinal({ id = serial, text = "SkyLite" })
+    frontmost = app("com.apple.Safari", 502)
+    handlers.onFinal({ id = dictate(field("")), text = "sky light" })
+    assert(not sent.learned)
+    frontmost = notes
+    handlers.onFinal({ id = dictate(field("")), text = "SkyLite" })
+    assert(sent.learned["sky light"] == "SkyLite")
+    assert(json.read(directory .. "/learned.json")[notes:bundleID()]["sky light"] == "SkyLite")
+  end
+)
+
+test("switching apps during recording skips learned spellings", function()
+  focus, frontmost = field(""), notes
+  toggle()
+  frontmost = app("com.apple.Safari", 502)
+  toggle()
+  frontmost = notes
+  deliver()
+  assert(not sent.learned, "sent the recording app's spellings after switching apps")
+  frontmost = app("com.apple.Safari", 502)
+  handlers.onFinal({ id = serial, text = "sky light" })
+  assert(focus.value == "sky light" and not observer.running)
+  frontmost = notes
+end)
+
+test("deleting a corrected word in a sentence forgets it and allows retyping", function()
+  handlers.onFinal({ id = dictate(field("")), text = "Use git lab now" })
+  correct("Use GitLab now", "git lab", "GitLab", 4)
+  change("Use  now")
+  local path = directory .. "/learned.json"
+  assert(not json.read(path)[notes:bundleID()]["git lab"])
+  correct("Use GitLAB now", "git lab", "GitLAB", 4)
+  assert(json.read(path)[notes:bundleID()]["git lab"] == "GitLAB")
+end)
+
+test(
+  "continuing the same word replaces it, field undo rolls back immediately, clearing ends observation",
+  function()
+    handlers.onFinal({ id = dictate(field("")), text = "skylight" })
+    correct("SkyLyte", "skylight", "SkyLyte", 0)
+    correct("SkyLight", "skylight", "SkyLight", 0)
+    assert(json.read(directory .. "/learned.json")[notes:bundleID()].skylight == "SkyLight")
+    change("skylight")
+    handlers.onFinal({ id = dictate(field("")), text = "skylight" })
+    assert(not sent.learned.skylight)
+    local stale = observer.handler
+    change("")
+    edit = nil
+    focus.value = "SkyLight"
+    stale(observer, focus, "AXValueChanged")
+    timers[#timers]()
+    assert(not observer.running and not edit)
+    handlers.onFinal({ id = dictate(field("")), text = "skylight" })
+    correct("SkyLight", "skylight", "SkyLight", 0)
+    change("")
+    handlers.onFinal({ id = dictate(field("")), text = "SkyLight" })
+    assert(sent.learned.skylight == "SkyLight")
+  end
+)
+
+test(
+  "only an exact paste starts learning, even if already landed, with UTF-16 selection offsets",
+  function()
+    for _, landed in ipairs({ false, true }) do
+      local element = field("👋 😀 secret", true)
+      element.caret, element.selection = 3, 2
+      local stroke = hs.eventtap.keyStroke
+      hs.eventtap.keyStroke = function()
+        if landed then
+          element.value = "👋 ghosty secret"
+        end
+      end
+      handlers.onFinal({ id = dictate(element), text = "ghosty" })
+      hs.eventtap.keyStroke = stroke
+      if not landed then
+        change("👋  secret")
+        change("👋 ghosty secret")
+      end
+      local prior = edit
+      change("👋 Ghostty secret")
+      timers[#timers]()
+      assert(edit ~= prior and edit.original == "ghosty" and edit.edited == "Ghostty")
+      local pending, previous = edit, observer
+      if landed then
+        focus = field("elsewhere")
+        observer.handler(observer, focus, "AXFocusedUIElementChanged")
+      else
+        handlers.onFinal({ id = dictate(field("")), text = "another" })
+      end
+      assert(not previous.running and not previous.handler)
+      handlers.onEdit({
+        id = pending.id,
+        correction = { key = "ghosty", wrong = "ghosty", right = "Ghostty", offset = 0 },
+      })
+      assert(not json.read(directory .. "/learned.json")[notes:bundleID()].ghosty)
+    end
+    edit = nil
+    handlers.onFinal({ id = dictate(field("Private", true)), text = "ghosty" })
+    change("Private Ghostty")
+    assert(not observer.running and not edit)
+    for _, ignored in ipairs({ true, false }) do
+      handlers.onFinal({ id = dictate(field("Private", ignored)), text = "ghosty" })
+      timers[#timers]()
+      assert(not observer.running and not observer.handler)
+    end
+  end
+)
+
+test("terminal, secure and clipboard delivery never start observation", function()
+  local previous = observer
+  for _, bundle in ipairs({ "com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty" }) do
+    frontmost = app(bundle, 800)
+    handlers.onFinal({ id = dictate(field("")), text = "test" })
+  end
+  frontmost = notes
+  local password = field("")
+  password.subrole = "AXSecureTextField"
+  handlers.onFinal({ id = dictate(password), text = "test" })
+  secure = true
+  handlers.onFinal({ id = dictate(field("")), text = "test" })
+  secure, config.insert = false, "clipboard"
+  handlers.onFinal({ id = dictate(field("")), text = "test" })
+  config.insert = "direct"
+  assert(previous == observer)
+  hs.pasteboard.writeAllData({ ["public.utf8-plain-text"] = "mine" })
+end)
+
+test(
+  "a failed save preserves previous spellings, leaves the edit alone and does not announce it",
+  function()
+    handlers.onFinal({ id = dictate(field("")), text = "ghosty" })
+    assert(os.execute("chmod 500 " .. directory))
+    correct("Ghostty", "ghosty", "Ghostty", 0)
+    assert(os.execute("chmod 700 " .. directory))
+    assert(#alerts == 1 and #notices == 0 and focus.value == "Ghostty")
+    handlers.onFinal({ id = dictate(field("")), text = "next" })
+    assert(not sent.learned.ghosty and focus.value == "next")
+    local reloaded = modules["dictation.learning"].new(directory)
+    local words = reloaded.words[notes:bundleID()]
+    assert(not words.ghosty and words["sky light"] == "SkyLite")
+    frontmost = nil
+  end
+)
+
+test("a damaged spelling file is left intact and does not block dictation", function()
+  local path = directory .. "/learned.json"
+  assert(io.open(path, "w")):write("{bad json"):close()
+  local main, mainHandlers, mainSettings = toggle, handlers, settings
+  alerts = {}
+  toggle = reload({})
+  assert(#alerts == 1 and alerts[1]:find("invalid learned spellings"))
+  frontmost = notes
+  handlers.onFinal({ id = dictate(field("")), text = "delivered" })
+  assert(focus.value == "delivered" and not sent.learned)
+  local file = assert(io.open(path))
+  assert(file:read("a") == "{bad json")
+  file:close()
+  toggle, handlers, settings, frontmost = main, mainHandlers, mainSettings, nil
 end)
 
 -- Last: it leaves the take to Hammerspoon's teardown.

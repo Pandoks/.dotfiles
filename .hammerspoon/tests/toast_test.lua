@@ -34,12 +34,33 @@ local alert = {}
 function alert.show(message, ...)
   return alert.showWithImage(message, nil, ...)
 end
+local function inside(point, frame)
+  return point.x >= frame.x
+    and point.x < frame.x + frame.w
+    and point.y >= frame.y
+    and point.y < frame.y + frame.h
+end
+local function canvasAt(point)
+  for index = #canvases, 1, -1 do
+    local canvas = canvases[index]
+    if canvas.visible and not canvas.orderedOut and inside(point, canvas:frame()) then
+      if rawget(canvas, "covered") then
+        return nil
+      end
+      if rawget(canvas, "mouseHandler") then
+        return canvas
+      end
+    end
+  end
+end
 local toast = assert(loadfile(
   root .. "/toast.lua",
   "t",
   setmetatable({
     hs = {
       alert = alert,
+      geometry = { inside = inside },
+      axuielement = { systemElementAtPosition = canvasAt },
       host = {
         interfaceStyle = function()
           return macosInterfaceStyle
@@ -179,8 +200,23 @@ local toast = assert(loadfile(
             return { w = width, h = 16 * lines }
           end
           function canvas.size(_, size)
-            canvas.frame = size or canvas.frame
-            return canvas.frame
+            canvas.dimensions = size or canvas.dimensions
+            return canvas.dimensions
+          end
+          function canvas.frame()
+            return {
+              x = canvas.origin.x,
+              y = canvas.origin.y,
+              w = canvas.dimensions.w,
+              h = canvas.dimensions.h,
+            }
+          end
+          function canvas._accessibilitySubrole(_, subrole)
+            canvas.subrole = subrole
+          end
+          function canvas.attributeValue(_, attribute)
+            assert(attribute == "AXSubrole")
+            return rawget(canvas, "subrole")
           end
           function canvas.topLeft(_, point)
             canvas.origin = point
@@ -340,7 +376,7 @@ local function textGrays(canvas)
   return levels
 end
 local function bottomOf(canvas)
-  return canvas.origin.y + canvas.frame.h
+  return canvas.origin.y + canvas:size().h
 end
 local function pointInside(canvas)
   return { x = canvas.origin.x + 5, y = canvas.origin.y + 5 }
@@ -348,12 +384,19 @@ end
 -- A down via the tap (false: swallowed; nil: reached beneath; else the toast hit) and its release.
 local function holdClick(point, clickState, button, beforeToastHears)
   button = button or 0
+  local flags = {}
   local downType = ({ [0] = 1, [1] = 3 })[button] or 25
   local function tapSwallows(eventType)
     return fakeTap
       and fakeTap.running
       and fakeTap.enabledTypes[eventType]
       and fakeTap.callback({
+        location = function()
+          return point
+        end,
+        setFlags = function(_, value)
+          flags = value
+        end,
         getProperty = function(_, propertyCode)
           assert(propertyCode == 1 or propertyCode == 3, "not the click state or button")
           return propertyCode == 1 and clickState or button
@@ -363,17 +406,8 @@ local function holdClick(point, clickState, button, beforeToastHears)
         end,
       })
   end
-  local swallowed, toastHit = tapSwallows(downType), nil
-  for _, canvas in ipairs(canvases) do
-    local onScreen = canvas.visible and not canvas.orderedOut
-    local underPoint = point.x >= canvas.origin.x
-      and point.x < canvas.origin.x + canvas.frame.w
-      and point.y >= canvas.origin.y
-      and point.y < bottomOf(canvas)
-    if not swallowed and onScreen and underPoint and rawget(canvas, "mouseHandler") then
-      toastHit = canvas
-    end
-  end
+  local swallowed = tapSwallows(downType)
+  local toastHit = not swallowed and canvasAt(point)
   local function deliverToToast(phase)
     if
       toastHit
@@ -389,7 +423,7 @@ local function holdClick(point, clickState, button, beforeToastHears)
   end
   deliverToToast(1)
   -- upMissedTap: the up passed before the tap started, as a quick first click's can.
-  return not swallowed and toastHit,
+  return toastHit,
     function(upMissedTap)
       assert(
         upMissedTap or not tapSwallows(downType + 1) == not swallowed,
@@ -400,7 +434,8 @@ local function holdClick(point, clickState, button, beforeToastHears)
         toastHit.reappeared = toastHit.orderedOut
       end
       deliverToToast(2)
-    end
+    end,
+    flags
 end
 local function click(...)
   local hit, release = holdClick(...)
@@ -449,7 +484,7 @@ test("a failure sits at the bottom right, titled by its source, with a red cross
   assertEqual(textsOf(canvas), "Tiling | No focused window")
   assert(findElement(canvas, "circle") and canvas.visible and timers[1].seconds == 5)
   assert(
-    canvas.origin.x + canvas.frame.w == 1000 - 16 and bottomOf(canvas) == 609,
+    canvas.origin.x + canvas:size().w == 1000 - 16 and bottomOf(canvas) == 609,
     "not bottom right"
   )
   assertEqual(canvas.behaviorLabels, "canJoinAllSpaces fullScreenAuxiliary stationary")
@@ -640,7 +675,7 @@ test("long text wraps to three lines, measured once a word until then", function
   measureCalls = 0
   toast.show(("word "):rep(600), { failure = true })
   local lines = select(2, textsOf(canvases[1]):gsub("\n", "")) + 1
-  assert(lines == 3 and canvases[1].frame.w <= 14 + 26 + 340 + 14, lines)
+  assert(lines == 3 and canvases[1]:size().w <= 14 + 26 + 340 + 14, lines)
   assert(measureCalls < 40, measureCalls .. " measurements: the last line is measured again a word")
   reset()
   toast.show("Tiling: " .. ("word "):rep(600))
@@ -1075,6 +1110,52 @@ test("an argument hs.alert would not take is an error, as in hs.alert", function
   assert(#canvases == 0, "a toast was shown")
   alert.show("kept", sideScreen, io.stdout)
   assert(#canvases == 1 and #timers == 0, "a userdata after the screen was no seconds")
+end)
+
+test("onClick runs once on click, isolates errors, skips repeats, and ignores timeouts", function()
+  local clicks, timedOutClicks = 0, 0
+  fakeTap.running = false
+  toast.show("Dictation: learned skylight → SkyLight (click to undo)", {
+    onClick = function()
+      clicks = clicks + 1
+    end,
+  })
+  toast.show("Dictation: learned skylight → SkyLight (click to undo)", {
+    onClick = function()
+      timedOutClicks = timedOutClicks + 1
+    end,
+  })
+  assert(#canvases == 2, "clickable toasts merged")
+  local point = pointInside(canvases[1])
+  canvases[1].covered = true
+  local hit, releaseCovered, coveredFlags = holdClick(point, 1)
+  releaseCovered()
+  assert(hit == nil and not coveredFlags.cmd, "modified a click on a window covering Undo")
+  canvases[1].covered = false
+  local _, release, flags = holdClick(point, 1)
+  assert(flags.cmd and clicks == 0, "Undo needs a nonactivating Command-click before release")
+  release()
+  assert(clicks == 1 and rawget(canvases[1], "mouseHandler") == nil, "onClick did not run once")
+  advanceClock(3.5)
+  assert(timedOutClicks == 0 and canvases[2].deleted, "timeout fired onClick")
+  loggedErrors = {}
+  toast.show("Dictation: boom", {
+    onClick = function()
+      error("undo failed")
+    end,
+  })
+  local _, releaseBroken = holdClick(pointInside(canvases[3]), 1)
+  releaseBroken()
+  assert(
+    #loggedErrors == 1 and loggedErrors[1]:find("undo failed", 1, true),
+    tostring(loggedErrors[1])
+  )
+  toast.show("Plain")
+  local _, releasePlain, plainFlags = holdClick(pointInside(canvases[4]), 1)
+  assert(not plainFlags.cmd, "modified a plain dismissal")
+  releasePlain()
+  local ok, problem = pcall(toast.show, "x", { onClick = "nope" })
+  assert(not ok and tostring(problem):find("onClick", 1, true), tostring(problem))
 end)
 
 print("RESULT " .. passed .. " passed, 0 failed")

@@ -1218,6 +1218,16 @@ try:
     live.stdin.flush()
     assert json.loads(live.stdout.readline()) == {"event": "received"}
     assert json.loads(live.stdout.readline()) == {"event": "final", "id": 1, "text": "5000 samples"}
+    live.stdin.write(
+        json.dumps({"id": 2, "original": "Use ghosty", "edited": "Use Ghostty"}) + "\n"
+    )
+    live.stdin.flush()
+    assert json.loads(live.stdout.readline()) == {"event": "received"}
+    assert json.loads(live.stdout.readline()) == {
+        "event": "edit",
+        "id": 2,
+        "correction": {"wrong": "ghosty", "key": "ghosty", "right": "Ghostty", "offset": 4},
+    }
 finally:
     deadline.cancel()
     live.kill()
@@ -1810,6 +1820,15 @@ check(
     ],
     lambda items: streamed(*items),
 )
+learned_stop = (
+    "line",
+    None,
+    json.dumps({"id": 1, "wav": wav("Open sky light."), "learned": {"sky light": "SkyLite"}}),
+)
+for last in [(end, learned_stop), (learned_stop, end)]:
+    assert streamed(start, sound("Open sky light.\0"), "idle", *last) == [(1, "Open SkyLite.")]
+    assert cleaned == ["Open sky light."] * 2
+assert streamed(learned_stop) == [(1, "Open SkyLite.")]
 fed.clear()
 streamed(start, sound("Hi "), sound("there."), "idle", end, stop)
 assert fed[-2:] == [False, True], fed
@@ -1829,6 +1848,10 @@ check(
         (
             (preview, sound("Hi"), sound(" "), sound("\b\b\b"), sound("Yo"), end, revised),
             [(1, "partial", "Hi"), (1, "partial", ""), (1, "partial", "Yo"), (1, "final", "Yo")],
+        ),
+        (
+            (preview, sound("Open sky light."), end, learned_stop),
+            [(1, "partial", "Open sky light."), (1, "final", "Open SkyLite.")],
         ),
         ((start, sound("Hi "), sound("there."), end, stop), [(1, "final", "Hi there.")]),
     ],
@@ -1963,3 +1986,99 @@ print(
     "PASS speculative decoding types mlx-lm's greedy tokens, rolls back rejected drafts, and stops"
     " for between()"
 )
+
+learned = server.Engine(
+    dict(engine.config, apps={"com.x": {"words": {"App Store": [], "Zed": []}}})
+)
+request = {
+    "app": "com.x",
+    "learned": {
+        "skylight": "SkyLight",
+        "sky light": "SkyLite",
+        "light": "Lite",
+        "alpha": "beta",
+        "beta": "gamma",
+        "raycast": "RayCast",
+        "zed": "ZED",
+        "store": "STORE",
+        "slack app": "SlackApp",
+        "my slack": "MySlack",
+    },
+}
+check(
+    "learned spellings apply once, outside manual names, paths and other words",
+    [
+        ("Open skylight and sky light.", "Open SkyLight and SkyLite."),
+        ("Skylight's config is ready.", "SkyLight's config is ready."),
+        ("Use alpha and beta.", "Use beta and gamma."),
+        ("Open ray cast and zed.", "Open Raycast and Zed."),
+        ("Use app store or store.", "Use App Store or STORE."),
+        ("Open my slack and slack app.", "Open my Slack and Slack app."),
+        *(
+            (text, text)
+            for text in (
+                "skylighting and myskylight",
+                "Open skylight.com or ~/skylight/app.",
+                "Mail skylight@example.com or user@skylight.",
+                "Check skylight'll stay.",
+                "Run --skylight or KEY=skylight or skylight:latest.",
+            )
+        ),
+    ],
+    lambda text: learned.apply_learned(learned.clean(text, request), request),
+)
+
+for original, edited, key, right in [
+    ("Use skylight's API.", "Use SkyLight's API.", "skylight", "SkyLight"),
+    ("Open sky light", "Open SkyLite", "sky light", "SkyLite"),
+    ("Open SkyLite", "Open SkyLight", "skylite", "SkyLight"),
+    ("Run yt dlp now.", "Run yt-dlp now.", "yt dlp", "yt-dlp"),
+    ("Use node js now.", "Use Node.js now.", "node js", "Node.js"),
+    ("Read O'reilly.", "Read O'Reilly.", "o'reilly", "O'Reilly"),
+    ("Ask jose today.", "Ask José today.", "jose", "José"),
+    ("Try unicolo", "Try Uniqlo", "unicolo", "Uniqlo"),
+]:
+    pair = streamer.correction({"original": original, "edited": edited})
+    assert pair and (pair["key"], pair["right"]) == (key, right), (original, edited, pair)
+
+for original, edited in [
+    ("Our team", "Our Team"),
+    ("Open skylight", "Open SkyLigh"),
+    ("every one", "everyone"),
+    ("set up", "setup"),
+    ("may be", "maybe"),
+    ("its", "it's"),
+    ("dog", "dog's"),
+    ("URLs", "URL"),
+    ("words", "works"),
+    ("walked", "talked"),
+    ("changes", "changed"),
+    ("changes", "Changed"),
+    ("commit", "committed"),
+    ("work", "word"),
+    ("walk", "walked"),
+    ("Monday", "Tuesday"),
+    ("v1", "v2"),
+    ("hello world", "Hello world"),
+    ("Hello world", "hello world"),
+    ("Open sky light.", "Open Light."),
+    ("skylight", "SkyL"),
+    ("skylight", "skylight now"),
+    ("skylight and ghosty", "SkyLight and Ghostty"),
+    ("skylight.com", "SkyLight.com"),
+    ("skylight", "skylight.com"),
+    ("skylight", "SkyLight.com"),
+    ("~/skylight/app", "~/SkyLight/app"),
+    ("skylight@x.com", "SkyLight@x.com"),
+    ("--skylight", "--SkyLight"),
+    ("ray cast", "RayCast"),
+    ("Ask zed", "Ask ZED"),
+    ("App Store", "App STORE"),
+    ("Slack app", "SlackApp"),
+    ("my Slack", "MySlack"),
+]:
+    assert not learned.correction({"app": "com.x", "original": original, "edited": edited}), (
+        original,
+        edited,
+    )
+print("PASS only single spelling and joined-name edits outside the manual vocabulary are learned")

@@ -46,6 +46,12 @@ and web editors, including T3 Code, without configuring each app. If the field i
 unchanged, Stop replaces the preview with the cleaned text and Escape removes it. Otherwise the
 preview stays and Stop copies the cleaned text to the clipboard.
 
+After Stop, `learning.lua` watches the confirmed final text for 20 s through macOS Accessibility
+notifications. Fix one spelling (for example `sky light` → `SkyLite`) and pause for 1 s. The next
+take you start and stop in that app uses the correction in its final text. Click the notification
+within 6 s to undo the saved change and keep your edit. Corrections stay in
+`history.directory/learned.json` and never override `config.lua` words.
+
 ## Speech models
 
 Set `speech` in `config.lua`; it replaces the default whole, so a Parakeet TDT model needs `boost`
@@ -91,6 +97,13 @@ adapter they fail the load. A plain model types self-corrections as said.
   (M5).
 - A take started while the models load again after an unload (about 4 s on an M5) is transcribed
   whole at its stop, not while you speak: the pill thinks until its text is typed.
+- Automatic spelling learning only watches the latest take when it starts and finishes in the same
+  app and Accessibility confirms the inserted span within 1.5 s. It stays active for 20 s for a
+  single 2–32 character fix (up to 3 words joined into one name), saved and applied per app, and
+  stops on focus loss, a new take, edits outside that fix, timeout, or reload. It skips clipboard
+  delivery, fields macOS marks as secure (`AXSecureTextField` or Secure Input), the seven terminals
+  listed in `learning.lua` (Terminal, iTerm2, Ghostty, Warp, kitty, Alacritty, WezTerm), and fields
+  whose text or selection Accessibility cannot read.
 - Alerts show up to 3 lines of a failure's first line; the rest is in the Hammerspoon console and
   `~/Library/Logs/Hammerspoon/config.log`.
 

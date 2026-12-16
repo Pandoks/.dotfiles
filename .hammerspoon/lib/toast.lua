@@ -51,6 +51,7 @@ local appearanceWatcher
 ---@field text string
 ---@field failure boolean
 ---@field hasImage boolean
+---@field hasAction boolean
 ---@field canvas hs.canvas
 ---@field screen hs.screen
 ---@field timer? hs.timer
@@ -136,11 +137,12 @@ function toast.close(id, fade)
 end
 
 local types = hs.eventtap.event.types
+local toastSubrole = "AXToast.Hammerspoon"
 local mouseUpTypes =
   { [types.leftMouseUp] = true, [types.rightMouseUp] = true, [types.otherMouseUp] = true }
 local closedByButton, droppedDowns, lastUpButton = {}, {}, "any"
 -- Drops the rest of a multi-click that closed a toast, each up with its down.
-local multiClickTap = hs.eventtap.new({
+local clickTap = hs.eventtap.new({
   types.leftMouseDown,
   types.leftMouseUp,
   types.rightMouseDown,
@@ -158,7 +160,22 @@ local multiClickTap = hs.eventtap.new({
   local clickState = event:getProperty(hs.eventtap.event.properties.mouseEventClickState)
   local dropDown = (closedByButton[button] or closedByButton.any) and clickState > 1
   closedByButton[button], closedByButton.any, droppedDowns[button] = dropDown, nil, dropDown
-  return dropDown
+  if dropDown or button ~= 0 or #shownToasts == 0 then
+    return dropDown
+  end
+
+  -- Command-click keeps the current app active even when clickActivating(false) fails.
+  local point = event:location()
+  for _, entry in ipairs(shownToasts) do
+    if entry.hasAction and hs.geometry.inside(point, entry.canvas:frame()) then
+      local hit = hs.axuielement.systemElementAtPosition(point)
+      if hit and hit:attributeValue("AXSubrole") == toastSubrole then
+        event:setFlags({ cmd = true })
+      end
+      break
+    end
+  end
+  return false
 end)
 
 ---@param entry ToastEntry
@@ -235,6 +252,7 @@ toast.screenWatcher = hs.screen.watcher
 ---@field seconds? number|false false: until closed
 ---@field screen? hs.screen
 ---@field image? hs.image
+---@field onClick? fun()
 
 -- "Tiling: no window" shows "Tiling" over "No window".
 ---@param text string
@@ -244,6 +262,9 @@ function toast.show(text, options)
   options = options or {}
   if options.image and getmetatable(options.image) ~= hs.getObjectMetatable("hs.image") then
     error("Toast: image is not an hs.image", 2)
+  end
+  if options.onClick ~= nil and type(options.onClick) ~= "function" then
+    error("Toast: onClick is not a function", 2)
   end
   local seconds = options.seconds
   if seconds == nil then
@@ -257,7 +278,10 @@ function toast.show(text, options)
   end
   local failure = options.failure == true
   for index, entry in ipairs(shownToasts) do
-    local bothPlain = not options.image and not entry.hasImage
+    local bothPlain = not options.image
+      and not entry.hasImage
+      and not options.onClick
+      and not entry.hasAction
     local sameToast = entry.text == text and entry.failure == failure and bothPlain
     local onSameScreen = entry.screen:id() == screen:id()
     if seconds and entry.timer and sameToast and onSameScreen and not heldIds[entry.id] then
@@ -296,6 +320,7 @@ function toast.show(text, options)
     text = text,
     failure = failure,
     hasImage = options.image and true or false,
+    hasAction = options.onClick ~= nil,
     canvas = canvas,
     screen = screen,
   }
@@ -382,22 +407,31 @@ function toast.show(text, options)
   canvas:level(hs.canvas.windowLevels.dock - 1)
   canvas:behaviorAsLabels({ "canJoinAllSpaces", "stationary", "fullScreenAuxiliary" })
   canvas:clickActivating(false)
+  if options.onClick then
+    canvas:_accessibilitySubrole(toastSubrole)
+    clickTap:start()
+  end
 
   -- Closes on release, as a held left click would put its window back.
   canvas:canvasMouseEvents(true, true, false, false)
   canvas:mouseCallback(function(_, message)
     if message == "mouseDown" then
       heldIds[id] = heldIds[id] or true
-      -- A tap started now can miss a quick click's up, leaving the button unknown.
-      -- Never stopped: stopping it from its callback drops an up.
+      -- A disabled tap can miss a quick click's up before it restarts.
       lastUpButton = "any"
-      multiClickTap:start()
+      clickTap:start()
       return
     end
     local closeFade = tonumber(heldIds[id]) -- a close's, if one came while held
     heldIds[id] = nil
     toast.close(id, closeFade)
     closedByButton[lastUpButton] = true
+    if options.onClick then
+      local ok, problem = pcall(options.onClick)
+      if not ok then
+        require("lib.logger").error("Toast: " .. tostring(problem))
+      end
+    end
   end)
   restartTimeout(entry, seconds)
   shownToasts[#shownToasts + 1] = entry

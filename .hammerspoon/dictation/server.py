@@ -5,7 +5,9 @@ stdin:  {"id": 1, "pid": 4242, "app": "com.tinyspeck.slackmacgap"}  take 1 recor
         {"id": 1, "pid": 4242, "app": "...", "preview": true}       and sends what it hears meanwhile
         {"id": 1, "wav": "/path.wav"}                               it stopped; the wav has its audio
         {"id": 2, "wav": "/path.wav", "app": "..."}                 a take with no start line
-stdout: {"event": "ready"}                                        once the models are loaded
+        {"id": 3, "app": "...", "original": "...", "edited": "..."} check a dictated span
+stdout: {"event": "edit", "id": 3, "correction": {...}}            null if not a spelling edit
+        {"event": "ready"}                                        once the models are loaded
         {"event": "error", "msg": "..."}                          the load failed; it exits
         {"event": "received"}                                     a stdin line was read
         {"event": "partial", "id": 1, "text": "..."}              heard so far, uncleaned, changed
@@ -67,6 +69,10 @@ Return only the cleaned transcript."""
 
 # A word alone, never in a path, domain, address, flag, or assignment: "~/ghosty", "KEY=ghosty".
 ALONE = (r"(?<![\w./~@+#=\\:${-])", r"(?![\w/@+#=\\-]|[.:]\S)")
+LEFT = rf"{ALONE[0]}(?<!\w['’])"
+RIGHT = rf"{ALONE[1]}(?!['’](?![sS]\b)\w)"
+NAME_PART = r"[^\W_]+(?:[-'’](?![sS]\b)[^\W_]+)*"
+NAME = re.compile(rf"{LEFT}{NAME_PART}(?:\.{NAME_PART})*{RIGHT}")
 
 
 def fold(word):  # "José" -> "jose"
@@ -732,6 +738,10 @@ class Engine:
             words[word] = [*words.get(word, []), *heard]
         return {word: words[word] for word in sorted(words, key=str.lower)}
 
+    def real_word(self, word):
+        suffixes = ("", "s", "es", "d", "ed", "ing")
+        return any(word.removesuffix(suffix) in self.words for suffix in suffixes)
+
     def spell(self, text, request):
         """Mishearings in any case ("ghost tea") and 4+ letter near-misses ("yabay" -> "yabai")."""
         spellings = {word: [word, *heard] for word, heard in self.spellings(request).items()}
@@ -739,7 +749,7 @@ class Engine:
         for word, forms in sorted(spellings.items(), key=lambda item: -max(map(len, item[1]))):
             alternation = "|".join(map(re.escape, sorted(forms, key=len, reverse=True)))
             # Never inside a name (ALONE) or a contraction ("it's"); "\LaTeX" as written.
-            pattern = rf"{ALONE[0]}(?<!\w['’])(?:{alternation}){ALONE[1]}"
+            pattern = rf"{LEFT}(?:{alternation}){ALONE[1]}"
             text = re.sub(pattern, word.replace("\\", r"\\"), text, flags=re.IGNORECASE)
         keys = {fold(word): word for word in spellings if re.fullmatch(r"\w+(?:[ .'-]\w+)*", word)}
 
@@ -747,8 +757,7 @@ class Engine:
             word = fold(match[0])
             if word in keys:
                 return keys[word]  # "ytdlp" -> "yt-dlp", "Jose" -> "José"
-            suffixes = ("", "s", "es", "d", "ed", "ing")
-            if len(word) < 4 or any(word.removesuffix(suffix) in self.words for suffix in suffixes):
+            if len(word) < 4 or self.real_word(word):
                 return match[0]
             ratio, name = max(
                 (
@@ -761,7 +770,91 @@ class Engine:
             return name if ratio >= 0.8 else match[0]
 
         # Plain words: not in a path or address, nor part of a contraction; "'s" stays.
-        return re.sub(rf"{ALONE[0]}(?<!['’])[^\W_]+{ALONE[1]}(?!['’](?![sS]\b)\w)", respell, text)
+        return re.sub(rf"{ALONE[0]}(?<!['’])[^\W_]+{RIGHT}", respell, text)
+
+    def protected(self, text, request):
+        forms = [form for word, heard in self.spellings(request).items() for form in (word, *heard)]
+        return [
+            match.span()
+            for form in forms
+            for match in re.finditer(rf"{ALONE[0]}{re.escape(form)}{ALONE[1]}", text, re.IGNORECASE)
+        ]
+
+    def correction(self, request):
+        original, edited = request["original"], request["edited"]
+        first = len(os.path.commonprefix((original, edited)))
+        match = next((m for m in NAME.finditer(edited) if m.start() <= first <= m.end()), None)
+        if not match:
+            return
+        start, end = match.span()
+        stop = end + len(original) - len(edited)
+        wrong, right = original[start:stop], match[0]
+        if (
+            wrong == right
+            or original[stop:] != edited[end:]
+            or not 2 <= len(wrong) <= 32
+            or not 2 <= len(right) <= 32
+            or not re.fullmatch(rf"{NAME_PART}(?: {NAME_PART}){{0,2}}", wrong)
+            or any(a < stop and b > start for a, b in self.protected(original, request))
+            or any(a < end and b > start for a, b in self.protected(edited, request))
+        ):
+            return
+        old, new = fold(wrong), fold(right)
+        if re.findall(r"\d", wrong) != re.findall(r"\d", right) or not any(map(str.isalpha, new)):
+            return
+        internal = any(c.isupper() for c in right[1:])
+        joined = " " in wrong
+        if "." in right and (not joined or old != new):
+            return
+        if old == new:
+            if (
+                not internal
+                and wrong.replace(" ", "").lower() == right.lower()
+                and all(self.real_word(part.lower()) for part in wrong.split())
+            ):
+                return
+            if not joined and re.findall(r"['’-]", wrong) != re.findall(r"['’-]", right):
+                return
+            if (
+                not internal
+                and wrong.lower() == right.lower()
+                and (
+                    not right.istitle()
+                    or len(new) < 3
+                    or re.search(r"(?:^|[.!?])\s*$", edited[:start])
+                )
+            ):
+                return
+        elif (
+            not (internal or right.istitle() and not self.real_word(new))
+            or old[0] != new[0]
+            or new in map(fold, wrong.split())
+            or old.startswith(new)
+            or (new.startswith(old) and not internal)
+            or old.removesuffix("s") == new.removesuffix("s")
+            or difflib.SequenceMatcher(None, old, new).ratio() < 0.75
+        ):
+            return
+        return {
+            "wrong": wrong,
+            "key": wrong.lower(),
+            "right": right,
+            "offset": len(edited[:start].encode()),
+        }
+
+    def apply_learned(self, text, request):
+        mapping = request.get("learned")
+        if not mapping:
+            return text
+        protected = self.protected(text, request)
+        forms = "|".join(map(re.escape, sorted(mapping, key=len, reverse=True)))
+
+        def replace(match):
+            if any(a < match.end() and b > match.start() for a, b in protected):
+                return match[0]
+            return mapping.get(match[0].lower(), match[0])
+
+        return re.sub(rf"{LEFT}(?:{forms}){RIGHT}", replace, text, flags=re.IGNORECASE)
 
     def merge(self, plain, boosted, request):
         """`boosted`, spelled, where it spells a vocabulary word `plain` lacks; elsewhere `plain`.
@@ -867,6 +960,8 @@ def answer(engine, take, emit):
         take.reply = attempt(engine, lambda: engine.process(request["wav"], request))
     if take.reply is None or "wav" not in request:
         return False
+    if take.reply["event"] == "final":
+        take.reply["text"] = engine.apply_learned(take.reply["text"], request)
     emit({**take.reply, "id": request["id"]})
     return True
 
@@ -972,6 +1067,9 @@ def serve(engine, events, emit):
             return
         kind, pid, data = event
         request = json.loads(data) if kind == "line" else {}
+        if "edited" in request:
+            emit({"event": "edit", "id": request["id"], "correction": engine.correction(request)})
+            continue
         if kind == "audio":
             feed(takes.setdefault(pid, Take()), data)
             continue

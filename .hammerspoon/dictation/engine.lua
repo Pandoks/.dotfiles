@@ -7,6 +7,7 @@ local directory = debug.getinfo(1, "S").source:match("^@(.*/)")
 ---@param config DictationConfig
 ---@param handlers {
 ---  onReady?: fun(),
+---  onEdit?: fun(event: table),
 ---  onPartial: fun(result: { id: integer, text: string }),
 ---  onFinal: fun(result: { id: integer, text: string }),
 ---  onError: fun(message: string, id?: integer, heard?: string),
@@ -81,6 +82,8 @@ function engine.new(config, handlers)
         end
       elseif event.event == "received" then
         advance()
+      elseif event.event == "edit" then
+        call(handlers.onEdit, event)
       elseif event.event == "partial" then
         call(handlers.onPartial, event)
       elseif event.event == "final" then
@@ -116,7 +119,7 @@ end
 
 -- Queued while the backend loads.
 ---@param self table
----@param request { id: integer, pid?: integer, app?: string, preview?: true, wav?: string }
+---@param request { id: integer, pid?: integer, app?: string, preview?: true, wav?: string, learned?: table, original?: string, edited?: string }
 local function send(self, request)
   if self.stopped or not self.task:isRunning() then
     return nil, "backend is not running"
@@ -144,12 +147,18 @@ end
 ---@param id integer?
 ---@param wav string
 ---@param app string?
-function engine:transcribe(id, wav, app)
+---@param learned table<string, string>?
+function engine:transcribe(id, wav, app, learned)
   if id then
-    return send(self, { id = id, wav = wav })
+    return send(self, { id = id, wav = wav, learned = learned })
   end
   self.serial = self.serial + 1
-  return send(self, { id = self.serial, wav = wav, app = app })
+  return send(self, { id = self.serial, wav = wav, app = app, learned = learned })
+end
+
+function engine:edit(app, original, edited)
+  self.serial = self.serial + 1
+  return send(self, { id = self.serial, app = app, original = original, edited = edited })
 end
 
 function engine:stop()
