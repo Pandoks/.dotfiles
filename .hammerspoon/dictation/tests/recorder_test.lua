@@ -66,13 +66,12 @@ local recorder = assert(loadfile(
   }, { __index = _G })
 ))()
 
-local function pcm(amplitude, count)
+local function pcm(amplitude, count, rumble)
   local samples = {}
   for sample = 1, count do
-    samples[sample] = string.pack(
-      "<i2",
-      math.floor(amplitude * 32767 * math.sin(sample * 2 * math.pi * 440 / 16000))
-    )
+    local phase = sample * 2 * math.pi / 16000
+    local signal = amplitude * math.sin(440 * phase) + (rumble or 0) * math.sin(125 * phase)
+    samples[sample] = string.pack("<i2", math.floor(signal * 32767))
   end
   return table.concat(samples)
 end
@@ -106,6 +105,21 @@ test("the bars follow the room: flat once it is steady, up for quiet speech over
   assert(recorder.analyze(recording)[4] == 0, "the bars stayed up in a steady room")
   receive(pcm(0.02, 1024)) -- 6 dB over the room
   assert(recorder.analyze(recording)[4] > 0, "quiet speech left the bars flat")
+end)
+
+test("a quieter tone moves its own bar over a steady rumble", function()
+  local recording = assert(recorder.start(8, backend, error))
+  local rumble = pcm(0, 1024, 0.04)
+  for _ = 1, 150 do
+    receive(rumble)
+    recorder.analyze(recording)
+  end
+  receive(rumble)
+  assert(math.max(table.unpack(recorder.analyze(recording))) == 0, "steady rumble lit the bars")
+  receive(pcm(0.015, 1024, 0.04))
+  local bands = recorder.analyze(recording)
+  assert(bands[4] > 0.2, "rumble hid the quieter tone")
+  assert(bands[1] == 0, "the unchanged rumble lit up too")
 end)
 
 test("every window since the last frame, and audio unread at exit, counts", function()

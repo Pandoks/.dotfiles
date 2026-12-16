@@ -8,6 +8,8 @@ local utils = require("lib.utils")
 ---@field tail string the latest analysis window
 ---@field peak number loudest window so far (0..1)
 ---@field peaks number[] per-band slow-decaying maximum, for auto-gain
+---@field recent number[] short-term band levels
+---@field averages number[] longer-term band levels
 ---@field floor? number room loudness (0..1): falls instantly, rises slowly
 ---@field bins integer[] band edges in FFT bins, 0..bands
 ---@field task? hs.task nil once ffmpeg exits
@@ -142,6 +144,8 @@ function recorder.start(bands, backend, onError)
     tail = "",
     peak = 0,
     peaks = {},
+    recent = {},
+    averages = {},
     bins = bins,
     task = task,
     pid = 0,
@@ -155,7 +159,7 @@ function recorder.start(bands, backend, onError)
 end
 
 ---@param recording DictationRecording
----@return number[]? bands each 0..1: auto-gained shape times loudness over the room
+---@return number[]? bands each 0..1: auto-gained shape above the room or band background
 function recorder.analyze(recording)
   local fresh = recording.fresh
   recording.fresh = ""
@@ -168,7 +172,7 @@ function recorder.analyze(recording)
   local level, energy, peak, bands = stream.analyze(pcm, recording.bins)
   -- Every window since the last frame counts toward the peak: a busy main thread can leave several.
   recording.peak = math.max(recording.peak, peak)
-  -- Bars move only above the room's floor, which starts at most ~-38 dBFS: speech may open a take.
+  -- Speech may open a take, so the room starts at most ~-38 dBFS.
   if energy > 0 then
     recording.floor = math.min(level, recording.floor and recording.floor + 0.002 or 0.3)
   end
@@ -181,7 +185,20 @@ function recorder.analyze(recording)
   end
   -- Peaks floored at 0.4 of the loudest, or the first word after silence fills every band.
   for band = 1, #bands do
-    bands[band] = gain
+    local bandGain = gain
+    if level > 0 then
+      local recent = recording.recent[band] or bands[band]
+      local average = recording.averages[band] or bands[band]
+      recent = recent + (bands[band] - recent) * 0.35
+      recording.recent[band] = recent
+      recording.averages[band] = average + (bands[band] - average) * 0.03
+
+      -- Wider bands average more bins, so smaller rises stand out above random noise.
+      local width = recording.bins[band] - recording.bins[band - 1]
+      local rise = (recent / (average + 1e-6) - 1) * math.sqrt(width)
+      bandGain = math.max(gain, math.min(1, (rise - 0.42) * 3))
+    end
+    bands[band] = bandGain
       * math.min(1, bands[band] / (math.max(peaks[band], loudest * 0.4) + 1e-6)) ^ 0.5
   end
   return bands
