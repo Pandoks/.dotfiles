@@ -23,6 +23,8 @@
 "brew-cask:gifox" = "latest"
 "brew-cask:grok-bot" = "latest"
 "brew-cask:opencode-desktop" = "latest"
+"brew-cask:chatgpt" = "latest"
+"brew-cask:claude" = "latest"
 "brew-cask:notion-calendar" = "latest"
 "brew-cask:proton-drive" = "latest"
 "brew-cask:proton-pass" = "latest"
