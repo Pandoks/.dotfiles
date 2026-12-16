@@ -39,7 +39,12 @@ or left out is put back as said ("Can you fix it?" for "Can you fix it? Just fix
 whole). A change that can't be put back cleanly, such as one inside a written number ("0.5" as
 "0.05"), a cleanup with no words when more than stalls and fillers were said, or a cleanup that
 fails, types what was heard instead, uncleaned. `history.lua` saves the text and `init.lua` types it
-into the focused field, spaced by `spacing.lua`.
+into the focused field, spaced by `spacing.lua`. With Parakeet loaded and `insert = "direct"`,
+Hammerspoon checks the focused field when you start. If it can read the caret and replace text
+through Accessibility, you see words appear about once a second and at pauses. This works in native
+and web editors, including T3 Code, without configuring each app. If the field is still focused and
+unchanged, Stop replaces the preview with the cleaned text and Escape removes it. Otherwise the
+preview stays and Stop copies the cleaned text to the clipboard.
 
 ## Speech models
 
@@ -74,8 +79,9 @@ adapter they fail the load. A plain model types self-corrections as said.
 
 ## Limitations
 
-- Electron/Chromium and Gecko (Firefox) fields, terminals, Messages, and Mail get the text by ⌘V;
-  the clipboard is restored 1 s later (first item only, with an alert).
+- A selection, a password field, or an editor without a readable caret or writable text range gets
+  no live preview. Fields that need ⌘V still get one paste at stop. The clipboard is restored 1 s
+  later (first item only, with an alert).
 - A read-only text view looks like a terminal, so the ⌘V silently does nothing; every take is still
   saved to `history.directory`. A take the backend fails before hearing anything or never answers
   (it died, or Hammerspoon reloaded), or whose capture failed or didn't finish within 2 s of stop
