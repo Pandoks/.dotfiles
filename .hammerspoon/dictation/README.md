@@ -39,13 +39,18 @@ or left out is put back as said ("Can you fix it?" for "Can you fix it? Just fix
 whole). A change that can't be put back cleanly, such as one inside a written number ("0.5" as
 "0.05"), a cleanup with no words when more than stalls and fillers were said, or a cleanup that
 fails, types what was heard instead, uncleaned. `history.lua` saves the text and `init.lua` types it
-into the focused field, spaced by `spacing.lua`. `learning.lua` then watches the inserted span for
-20 s through macOS Accessibility notifications. Fix one spelling or joined name and pause 1 s (for
-example `sky light` → `SkyLite`) to save the correction for that app in
-`history.directory/learned.json`, applied on later takes there without reloading (never overriding
-`config.lua` words). A toast stays up for 6 s. Clicking it removes or restores that `learned.json`
-entry, keeps your text and app focus, and stops watching the take (reverting or re-editing that word
-during the 20 s window also undoes it).
+into the focused field, spaced by `spacing.lua`. With Parakeet loaded and `insert = "direct"`,
+Hammerspoon checks the focused field when you start. If it can read the caret and replace text
+through Accessibility, you see words appear about once a second and at pauses. This works in native
+and web editors, including T3 Code, without configuring each app. If the field is still focused and
+unchanged, Stop replaces the preview with the cleaned text and Escape removes it. Otherwise the
+preview stays and Stop copies the cleaned text to the clipboard.
+
+After Stop, `learning.lua` watches the confirmed final text for 20 s through macOS Accessibility
+notifications. Fix one spelling (for example `sky light` → `SkyLite`) and pause for 1 s. The next
+take you start and stop in that app uses the correction in its final text. Click the notification
+within 6 s to undo the saved change and keep your edit. Corrections stay in
+`history.directory/learned.json` and never override `config.lua` words.
 
 ## Speech models
 
@@ -80,8 +85,9 @@ adapter they fail the load. A plain model types self-corrections as said.
 
 ## Limitations
 
-- Electron/Chromium and Gecko (Firefox) fields, terminals, Messages, and Mail get the text by ⌘V;
-  the clipboard is restored 1 s later (first item only, with an alert).
+- A selection, a password field, or an editor without a readable caret or writable text range gets
+  no live preview. Fields that need ⌘V still get one paste at stop. The clipboard is restored 1 s
+  later (first item only, with an alert).
 - A read-only text view looks like a terminal, so the ⌘V silently does nothing; every take is still
   saved to `history.directory`. A take the backend fails before hearing anything or never answers
   (it died, or Hammerspoon reloaded), or whose capture failed or didn't finish within 2 s of stop

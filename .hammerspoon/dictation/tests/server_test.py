@@ -1724,7 +1724,8 @@ fed = []  # each feed's `latest`: no more audio queued
 
 
 class Spelled:
-    """A stream whose transcript is its samples as characters; a 0 sample is a pause."""
+    """A stream whose transcript is its samples as characters; a 0 sample is a pause, a backspace
+    revises the last character away."""
 
     def __init__(self):
         self.text = ""
@@ -1732,7 +1733,8 @@ class Spelled:
     def feed(self, samples, latest=True):
         fed.append(latest)
         codes = np.round(samples * 32768).astype(int)
-        self.text += "".join(chr(code) for code in codes if code)
+        for code in codes[codes != 0]:
+            self.text = self.text[:-1] if code == 8 else self.text + chr(code)
         return 0 in codes
 
     def texts(self):
@@ -1788,13 +1790,17 @@ def wav(text):
     return path
 
 
-def streamed(*items):
+def stream_events(*items):
     replies = []
     cleaned.clear()
     with contextlib.redirect_stderr(io.StringIO()) as log:
         server.serve(streamer, Events([*items, None]), replies.append)
     assert "Traceback" not in log.getvalue(), log.getvalue()  # a cancel is no bug
-    return [(reply["id"], reply.get("text") or reply["msg"]) for reply in replies]
+    return replies
+
+
+def streamed(*items):
+    return [(reply["id"], reply.get("text") or reply["msg"]) for reply in stream_events(*items)]
 
 
 start, end = ("line", None, json.dumps({"id": 1, "pid": 7, "app": "x"})), ("end", 7, None)
@@ -1814,8 +1820,15 @@ check(
     ],
     lambda items: streamed(*items),
 )
-learned_start = ("line", None, json.dumps({"id": 1, "pid": 7, "learned": {"sky light": "SkyLite"}}))
-assert streamed(learned_start, sound("Open sky light."), end, stop) == [(1, "Open SkyLite.")]
+learned_stop = (
+    "line",
+    None,
+    json.dumps({"id": 1, "wav": wav("Open sky light."), "learned": {"sky light": "SkyLite"}}),
+)
+for last in [(end, learned_stop), (learned_stop, end)]:
+    assert streamed(start, sound("Open sky light.\0"), "idle", *last) == [(1, "Open SkyLite.")]
+    assert cleaned == ["Open sky light."] * 2
+assert streamed(learned_stop) == [(1, "Open SkyLite.")]
 fed.clear()
 streamed(start, sound("Hi "), sound("there."), "idle", end, stop)
 assert fed[-2:] == [False, True], fed
@@ -1823,6 +1836,27 @@ print("PASS a stream is told whether more audio is queued, so it encodes only th
 loaded = ("line", None, json.dumps({"id": 2, "wav": wav("Hi there."), "app": "x"}))
 assert streamed(loaded) == [(2, "Hi there.")]
 print("PASS a take recorded while the backend loaded is typed from its wav")
+preview = ("line", None, json.dumps({"id": 1, "pid": 7, "app": "x", "preview": True}))
+revised = ("line", None, json.dumps({"id": 1, "wav": wav("Yo")}))
+check(
+    "preview emits changes in order, including a revision to empty, before the final",
+    [
+        (
+            (preview, sound("Hi "), sound("there."), end, stop),
+            [(1, "partial", "Hi"), (1, "partial", "Hi there."), (1, "final", "Hi there.")],
+        ),
+        (
+            (preview, sound("Hi"), sound(" "), sound("\b\b\b"), sound("Yo"), end, revised),
+            [(1, "partial", "Hi"), (1, "partial", ""), (1, "partial", "Yo"), (1, "final", "Yo")],
+        ),
+        (
+            (preview, sound("Open sky light."), end, learned_stop),
+            [(1, "partial", "Open sky light."), (1, "final", "Open SkyLite.")],
+        ),
+        ((start, sound("Hi "), sound("there."), end, stop), [(1, "final", "Hi there.")]),
+    ],
+    lambda items: [(event["id"], event["event"], event["text"]) for event in stream_events(*items)],
+)
 other = ("line", None, json.dumps({"id": 2, "pid": 8}))
 second = ("line", None, json.dumps({"id": 2, "wav": wav("A")}))
 check(
@@ -1991,7 +2025,7 @@ check(
             )
         ),
     ],
-    lambda text: learned.clean(text, request),
+    lambda text: learned.apply_learned(learned.clean(text, request), request),
 )
 
 for original, edited, key, right in [

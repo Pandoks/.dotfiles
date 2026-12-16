@@ -8,6 +8,7 @@ local directory = debug.getinfo(1, "S").source:match("^@(.*/)")
 ---@param handlers {
 ---  onReady?: fun(),
 ---  onEdit?: fun(event: table),
+---  onPartial: fun(result: { id: integer, text: string }),
 ---  onFinal: fun(result: { id: integer, text: string }),
 ---  onError: fun(message: string, id?: integer, heard?: string),
 ---}
@@ -83,6 +84,8 @@ function engine.new(config, handlers)
         advance()
       elseif event.event == "edit" then
         call(handlers.onEdit, event)
+      elseif event.event == "partial" then
+        call(handlers.onPartial, event)
       elseif event.event == "final" then
         call(handlers.onFinal, event)
       elseif event.event == "error" then
@@ -116,7 +119,7 @@ end
 
 -- Queued while the backend loads.
 ---@param self table
----@param request { id: integer, pid?: integer, app?: string, wav?: string, learned?: table, original?: string, edited?: string }
+---@param request { id: integer, pid?: integer, app?: string, preview?: true, wav?: string, learned?: table, original?: string, edited?: string }
 local function send(self, request)
   if self.stopped or not self.task:isRunning() then
     return nil, "backend is not running"
@@ -134,10 +137,10 @@ end
 -- A take records from ffmpeg `pid`, which streams it to `engine.socket`.
 ---@param pid integer
 ---@param app string?
----@param learned table<string, string>?
-function engine:start(pid, app, learned)
+---@param preview true?
+function engine:start(pid, app, preview)
   self.serial = self.serial + 1
-  return send(self, { id = self.serial, pid = pid, app = app, learned = learned })
+  return send(self, { id = self.serial, pid = pid, app = app, preview = preview })
 end
 
 -- Take `id` stopped; `wav` holds its audio. With no `id`, a take that didn't stream, from `app`.
@@ -147,7 +150,7 @@ end
 ---@param learned table<string, string>?
 function engine:transcribe(id, wav, app, learned)
   if id then
-    return send(self, { id = id, wav = wav })
+    return send(self, { id = id, wav = wav, learned = learned })
   end
   self.serial = self.serial + 1
   return send(self, { id = self.serial, wav = wav, app = app, learned = learned })

@@ -123,18 +123,6 @@ function learning:accept(event)
     })
 end
 
-local function byteIndex(text, units)
-  for index, code in utf8.codes(text) do
-    if units == 0 then
-      return index
-    end
-    units = units - (code > 0xFFFF and 2 or 1)
-  end
-  if units == 0 then
-    return #text + 1
-  end
-end
-
 local function between(value, prefix, suffix)
   if
     type(value) == "string"
@@ -146,31 +134,45 @@ local function between(value, prefix, suffix)
   end
 end
 
-function learning:watch(engine, application, element, before, range, original)
+function learning.normalize(field, value)
+  if not field.replace or type(value) ~= "string" then
+    return value
+  end
+  -- Empty web editors can lose their placeholder newline and normalize spaces inside the edit.
+  if field.value == "\n" and field.before == "" and value:sub(-1) ~= "\n" then
+    value = value .. "\n"
+  end
+  local inserted = between(value, field.before, field.after)
+  if inserted and inserted:find("\u{a0}") then
+    return field.before .. inserted:gsub("\u{a0}", " ") .. field.after
+  end
+  return value
+end
+
+function learning:watch(engine, application, field, previous)
   local bundle, pid = application:bundleID(), application:pid()
+  local element, prefix, suffix, original = field.element, field.before, field.after, field.shown
   if
     not self.path
     or not pid
     or terminals[bundle]
-    or type(before) ~= "string"
-    or not range
     or element:attributeValue("AXSubrole") == "AXSecureTextField"
     or hs.eventtap.isSecureInputEnabled()
   then
     return
   end
-  local first, last =
-    byteIndex(before, range.location), byteIndex(before, range.location + range.length)
-  if not first or not last then
-    return
-  end
-  local prefix, suffix = before:sub(1, first - 1), before:sub(last)
   if
-    (#prefix > 0 and not original:find("^ ") and not prefix:find("[%s(%[]$"))
+    (
+      #prefix > 0
+      and not original:find("^ ")
+      and not prefix:find("[%s(%[]$")
+      and not prefix:find("\u{a0}$")
+    )
     or (
       #suffix > 0
       and not original:find(" $")
       and not suffix:find("^[%s,!?;%)%]]")
+      and not suffix:find("^\u{a0}")
       and not suffix:find("^%.%s")
       and suffix ~= "."
     )
@@ -178,7 +180,7 @@ function learning:watch(engine, application, element, before, range, original)
     return
   end
   local expected = prefix .. original .. suffix
-  if expected == before then
+  if expected == field.value then
     return
   end
   local observer = hs.axuielement.observer.new(pid) --[[@as hs.axuielement.observer]]
@@ -205,7 +207,7 @@ function learning:watch(engine, application, element, before, range, original)
       and not hs.eventtap.isSecureInputEnabled()
       and element:attributeValue("AXSubrole") ~= "AXSecureTextField"
     then
-      return element:attributeValue("AXValue")
+      return learning.normalize(field, element:attributeValue("AXValue"))
     end
   end
 
@@ -222,7 +224,7 @@ function learning:watch(engine, application, element, before, range, original)
         watch.value = expected
         watch.timeout:stop()
         watch.timeout = hs.timer.doAfter(20, stop)
-      elseif value ~= before and value ~= prefix .. suffix then
+      elseif value ~= previous and value ~= prefix .. suffix then
         stop()
       end
       return
@@ -233,7 +235,7 @@ function learning:watch(engine, application, element, before, range, original)
     end
     local edited = between(value, prefix, suffix)
     local deleted = watch.undo and value == watch.left .. watch.right and value:find("%S")
-    if not deleted and (not edited or value == before or not edited:find("%S")) then
+    if not deleted and (not edited or value == field.value or not edited:find("%S")) then
       return stop()
     end
     if watch.debounce then

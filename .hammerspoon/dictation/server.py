@@ -2,6 +2,7 @@
 s16le audio, while they record, into the unix socket at argv[2], one connection per ffmpeg.
 
 stdin:  {"id": 1, "pid": 4242, "app": "com.tinyspeck.slackmacgap"}  take 1 records, from ffmpeg 4242
+        {"id": 1, "pid": 4242, "app": "...", "preview": true}       and sends what it hears meanwhile
         {"id": 1, "wav": "/path.wav"}                               it stopped; the wav has its audio
         {"id": 2, "wav": "/path.wav", "app": "..."}                 a take with no start line
         {"id": 3, "app": "...", "original": "...", "edited": "..."} check a dictated span
@@ -9,6 +10,7 @@ stdout: {"event": "edit", "id": 3, "correction": {...}}            null if not a
         {"event": "ready"}                                        once the models are loaded
         {"event": "error", "msg": "..."}                          the load failed; it exits
         {"event": "received"}                                     a stdin line was read
+        {"event": "partial", "id": 1, "text": "..."}              heard so far, uncleaned, changed
         {"event": "final", "id": 1, "text": "..."}                result
         {"event": "error", "id": 1, "msg": "...", "heard": ...}   the take failed
 Diagnostics and tracebacks go to stderr.
@@ -905,9 +907,7 @@ class Engine:
         if not tokens(said):
             return ""
         if not self.cleaner:  # spelled again: a stall's removal may add a capital ("Yabai")
-            return self.apply_learned(
-                digits(ending(said, self.spell(said, request)), names), request
-            )
+            return digits(ending(said, self.spell(said, request)), names)
         if self.cleaner.prompt:
             messages = [{"role": "user", "content": f"{self.cleaner.prompt}\n\n{raw}"}]
         else:
@@ -938,7 +938,7 @@ class Engine:
             if restored is None or restore(raw, restored) != restored:
                 raise Rejected("the cleanup rewrote what was said")
             print("put back what the cleanup changed beyond its rules", file=sys.stderr)
-        return self.apply_learned(digits(ending(said, restored), names), request)
+        return digits(ending(said, restored), names)
 
 
 class Take:
@@ -949,6 +949,7 @@ class Take:
         self.request = self.stream = self.reply = None
         self.audio, self.ended, self.paused = b"", False, False
         self.cleaned = {}  # heard text: what it types, or the verdict that rejected it
+        self.segments, self.heard = [], ""
 
 
 def answer(engine, take, emit):
@@ -959,6 +960,8 @@ def answer(engine, take, emit):
         take.reply = attempt(engine, lambda: engine.process(request["wav"], request))
     if take.reply is None or "wav" not in request:
         return False
+    if take.reply["event"] == "final":
+        take.reply["text"] = engine.apply_learned(take.reply["text"], request)
     emit({**take.reply, "id": request["id"]})
     return True
 
@@ -995,6 +998,12 @@ def serve(engine, events, emit):
     takes = {}  # by ffmpeg pid
     held = []  # lines and ends read during a pause's cleanup, handled after it
 
+    def spoken(take, segments):
+        if segments is not take.segments and segments != take.segments:
+            take.heard = engine.spoken(segments, take.request)
+        take.segments = segments
+        return take.heard
+
     def feed(take, chunk):
         data = take.audio + chunk
         if take.stream is None:  # before its start line, or a runtime with no stream
@@ -1004,10 +1013,14 @@ def serve(engine, events, emit):
         take.audio = data[whole:]
         samples = np.frombuffer(data[:whole], np.int16).astype(np.float32) / 32768.0
         take.paused |= take.stream.feed(samples, events.empty())
+        if take.request.get("preview"):
+            previous = take.heard
+            if (heard := spoken(take, take.stream.texts())) != previous:
+                emit({"event": "partial", "id": take.request["id"], "text": heard})
 
     def finish(take):
         def transcribe():
-            engine.heard = engine.spoken(take.stream.finish(), take.request)
+            engine.heard = spoken(take, take.stream.finish())
             return cleaned(engine, take, engine.heard, functools.partial(between, take, None))
 
         take.reply = attempt(engine, transcribe)
@@ -1042,8 +1055,7 @@ def serve(engine, events, emit):
             take = settling[-1]
             take.paused = False
             segments = take.stream.texts()
-            heard = engine.spoken(segments, take.request)
-            if heard:
+            if heard := spoken(take, segments):
                 try:
                     cleaned(engine, take, heard, functools.partial(between, take, segments))
                 except Rejected:  # kept for the release
