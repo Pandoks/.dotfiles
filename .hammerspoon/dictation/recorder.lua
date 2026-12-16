@@ -8,6 +8,7 @@ local utils = require("lib.utils")
 ---@field tail string the latest analysis window
 ---@field peak number loudest window so far (0..1)
 ---@field peaks number[] per-band slow-decaying maximum, for auto-gain
+---@field frames integer audible windows used to learn the background
 ---@field recent number[] short-term band levels
 ---@field averages number[] longer-term band levels
 ---@field floor? number room loudness (0..1): falls instantly, rises slowly
@@ -144,6 +145,7 @@ function recorder.start(bands, backend, onError)
     tail = "",
     peak = 0,
     peaks = {},
+    frames = 0,
     recent = {},
     averages = {},
     bins = bins,
@@ -183,21 +185,30 @@ function recorder.analyze(recording)
     peaks[band] = math.max((peaks[band] or 1e-4) * 0.999, bands[band])
     loudest = math.max(loudest, peaks[band])
   end
-  -- Peaks floored at 0.4 of the loudest, or the first word after silence fills every band.
+
+  if level > 0 then
+    recording.frames = recording.frames + 1
+  end
   for band = 1, #bands do
     local bandGain = gain
     if level > 0 then
       local recent = recording.recent[band] or bands[band]
       local average = recording.averages[band] or bands[band]
-      recent = recent + (bands[band] - recent) * 0.35
+      recent = recent + (bands[band] - recent) * 0.25
       recording.recent[band] = recent
-      recording.averages[band] = average + (bands[band] - average) * 0.03
 
       -- Wider bands average more bins, so smaller rises stand out above random noise.
       local width = recording.bins[band] - recording.bins[band - 1]
       local rise = (recent / (average + 1e-6) - 1) * math.sqrt(width)
-      bandGain = math.max(gain, math.min(1, (rise - 0.42) * 3))
+      bandGain = math.max(gain, math.min(1, (rise - 0.55) * 4))
+
+      -- Learn the room quickly at first, then slowly during a rise so sustained speech stays visible.
+      local weight = recording.frames <= 15 and 1 / recording.frames
+        or (rise > 0.25 and 0.002 or 0.025)
+      recording.averages[band] = average + (bands[band] - average) * weight
     end
+
+    -- The first word after silence would otherwise fill every band.
     bands[band] = bandGain
       * math.min(1, bands[band] / (math.max(peaks[band], loudest * 0.4) + 1e-6)) ^ 0.5
   end
