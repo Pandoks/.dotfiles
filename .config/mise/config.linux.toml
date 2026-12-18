@@ -15,6 +15,15 @@ sh "$script"
 
 [bootstrap.hooks.post-packages]
 run = '''
+if command -v apt-get >/dev/null && [ "$(dpkg --print-architecture)" = amd64 ] && [ ! -x /usr/bin/ardia ]; then
+  version=0.2.51
+  package=$(mktemp --suffix=.deb)
+  trap 'rm -f "$package"' EXIT
+  curl -fsSL "https://github.com/ardia-browser/ardia/releases/download/v$version/Ardia-$version-linux-x64.deb" -o "$package"
+  echo "d3da3ed0809d3bd50cfc192069246a90842d68acd36a00168048cbf5c21e4a6b  $package" | sha256sum -c -
+  sudo apt-get install -y "$package"
+fi
+
 [ -d /run/systemd/system ] || exit 0
 systemctl is-enabled --quiet docker && systemctl is-active --quiet docker || sudo systemctl enable --now docker
 '''
@@ -93,6 +102,7 @@ chatgpt = { uris = "https://persistent.oaistatic.com/codex-app-prod/linux/deb", 
 
 "aur:claude-desktop" = "latest"
 "aur:chatgpt-desktop" = "latest"
+"aur:ardia-bin" = { version = "latest", os = "linux/x64" }
 
 [bootstrap.directories."/etc/udev/rules.d"]
 
