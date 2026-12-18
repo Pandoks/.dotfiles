@@ -165,6 +165,14 @@ sudo brew services start tailscale      # macOS
 sudo tailscale up
 ```
 
+On each Mac, install the [Ardia CLI] from **Settings → Plugins → Command Line** and follow the
+[link routing setup](.hammerspoon/url_router/README.md). Keep Ardia running for browser control. For
+native apps, run `ardia computer setup`. Ardia downloads its pinned CuaDriver app, which needs
+Accessibility and Screen Recording permission. Antigravity, Claude Code, Codex, and OpenCode use
+`ardia-sieve` and `ardia-m1-max` for tabs and `computer-sieve` and `computer-m1-max` for native
+apps. The [launcher](.config/mise/scripts/ardia-mcp.sh) runs locally on the target Mac. Other
+machines need noninteractive [Tailscale SSH] access through the `sieve` or `m1-max` alias.
+
 On macOS, turn on **When switching to an application, switch to a Space with open windows for the
 application** under **System Settings → Desktop & Dock → Mission Control**; the Hammerspoon Dock
 helper requires it for Dock clicks and app activations to reach the app's Space.
@@ -271,9 +279,11 @@ systemctl --user start dev.mise.protonmail-bridge
 [SIP]:
   https://developer.apple.com/documentation/security/disabling-and-enabling-system-integrity-protection
 [ARTEX]: https://github.com/jiwoochris/artex-global
+[Ardia CLI]: https://github.com/ardia-browser/ardia/blob/main/apps/docs/docs/cli/index.mdx
 [Beszel]: https://beszel.dev/
 [CLIProxyAPI]: https://github.com/router-for-me/CLIProxyAPI
 [Homebrew]: https://brew.sh/
 [MCPHub]: https://github.com/samanhappy/mcphub
 [mise]: https://mise.jdx.dev/
 [Proton Mail Bridge]: https://proton.me/mail/bridge
+[Tailscale SSH]: https://tailscale.com/kb/1193/tailscale-ssh
