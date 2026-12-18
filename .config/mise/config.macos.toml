@@ -16,6 +16,7 @@
 "brew-cask:ghostty" = "latest"
 "brew-cask:hammerspoon" = "latest"
 "brew-cask:helium-browser" = "latest"
+"brew-cask:ardia" = "latest"
 "brew-cask:docker-desktop" = "latest"
 "brew-cask:font-hack-nerd-font" = "latest"
 "brew-cask:betterdisplay" = "latest"
