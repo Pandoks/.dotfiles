@@ -48,15 +48,19 @@ interception suite downloads Lua 5.4.9 and checks its pinned SHA-256; set `LUA_A
 copy to run offline. Swift suites compile copies with `NSWorkspace` and `NSAlert` replaced, so they
 never open apps, show popups, or change default handlers.
 
+With Ardia open, run `python3 .hammerspoon/tests/ardia_test.py` after installing the
+[Air Traffic Control rules](../url_router/README.md). This calls Ardia’s link tester without opening
+tabs. The unmatched cases assume Everything Else uses the last profile. After reloading Hammerspoon,
+check that Alt-S and Alt-A bring Personal and Work forward, including after quitting Ardia, and that
+a Notion link opens in its workspace’s profile.
+
 The window profiles suite (`window_profiles_test.lua`) checks that a profile's window on another
 Space or minimized is restored rather than relaunched, that launches ignore repeat presses until
 their window appears, which is then focused, that tracker events and launch matching use cached
-window state without synchronous Accessibility reads, that failed launches and missing browser
-profiles report without launching, and that a profile with `space` moves a launched window to that
-Space before focusing (passing that Space ID), or reports without focusing if the Space does not
-exist or the move fails. Hidden apps, Space switches, cold launches, and Chromium's
-`<page> - <browser> - <profile>` titles were checked manually with Helium, Ghostty, and Slack on
-macOS 27.0.1 and 27.2. Launches run in the foreground: Ghostty 1.3.1 makes no window until active.
+window state without synchronous Accessibility reads, that failed launches report their cause, and
+that a profile with `space` moves a launched window to that Space before focusing (passing that
+Space ID), or reports without focusing if the Space does not exist or the move fails. Launches run
+in the foreground because Ghostty 1.3.1 makes no window until active.
 
 Run `sh .hammerspoon/tests/stream_test.sh` for `lib/stream`, dictation's PCM socket; it needs
 `ffmpeg` on `PATH`. It streams real ffmpeg output and checks live chunked delivery, listen, accept,

@@ -1367,16 +1367,16 @@ test(
     model.filter:subscribe(model.module.windowTitleChanged, function(_, _, _, id, state)
       seen[#seen + 1] = id .. ":" .. state.title
     end)
-    model.first.title = "Beszel - Helium - Personal"
+    model.first.title = "Beszel - Ardia"
     model:emit(model.first, "AXTitleChanged")
     assert(
-      model.module.statesOf(42)[100].title == "Beszel - Helium - Personal"
+      model.module.statesOf(42)[100].title == "Beszel - Ardia"
         and #seen == 1
-        and seen[1] == "100:Beszel - Helium - Personal"
+        and seen[1] == "100:Beszel - Ardia"
     )
     model.first.titleError = "Messaging failed"
     model:emit(model.first, "AXTitleChanged")
-    assert(model.module.statesOf(42)[100].title == "Beszel - Helium - Personal" and #seen == 1)
+    assert(model.module.statesOf(42)[100].title == "Beszel - Ardia" and #seen == 1)
     model.first.titleError = nil
     model.first.title = nil
     model:emit(model.first, "AXTitleChanged")

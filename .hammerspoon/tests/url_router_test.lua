@@ -12,7 +12,6 @@ local function browser(options)
     logs = {},
     ports = {},
     tasks = {},
-    reads = 0,
     lookups = 0,
     documents = {},
     publications = {},
@@ -33,11 +32,7 @@ local function browser(options)
           end
           contents = "status"
         else
-          if settings.localStateCode then
-            return nil, "unavailable", settings.localStateCode
-          end
-          state.reads = state.reads + 1
-          contents = "browser"
+          error("unexpected file: " .. path)
         end
         return {
           read = function()
@@ -49,6 +44,28 @@ local function browser(options)
     },
     hs = {
       application = {
+        get = function(identifier)
+          assert(identifier == "com.ardia.browser")
+          return not settings.closed
+        end,
+        launchOrFocusByBundleID = function(identifier)
+          assert(identifier == "com.ardia.browser")
+          return not settings.missingApp
+        end,
+        watcher = {
+          launched = "launched",
+          new = function(callback)
+            state.launched = callback
+            return {
+              start = function(self)
+                return self
+              end,
+              stop = function()
+                state.launched = nil
+              end,
+            }
+          end,
+        },
         pathForBundleID = function(identifier)
           state.lookups = state.lookups + 1
           if settings.missingApp then
@@ -76,31 +93,13 @@ local function browser(options)
         end,
       },
       fs = {
-        attributes = function(path, name)
-          if not name and settings.localStateStat ~= nil and path:match("/Local State$") then
-            return settings.localStateStat
-          end
-          if name == "modification" and settings.localStateMtime ~= nil then
-            return settings.localStateMtime
-          end
+        attributes = function()
           return not settings.missingDirectory
               and (settings.fileDirectory and "file" or "directory")
             or nil
         end,
         mkdir = function()
           return not settings.mkdirFailure, "creation failed"
-        end,
-      },
-      pathwatcher = {
-        new = function(dir, callback)
-          local watcher = { dir = dir, callback = callback, started = false }
-          function watcher:start()
-            self.started = true
-            return self
-          end
-          state.pathwatchers = state.pathwatchers or {}
-          state.pathwatchers[#state.pathwatchers + 1] = watcher
-          return watcher
         end,
       },
       json = {
@@ -128,18 +127,17 @@ local function browser(options)
           elseif contents:match("^notion:") then
             local domain = contents:sub(8)
             return { spaceDomain = domain ~= "" and domain or nil }
-          elseif contents ~= "browser" or settings.corruptLocalState then
-            error("invalid JSON")
-          end
-          return {
-            profile = {
-              last_used = "Missing",
-              info_cache = {
-                Default = { name = "Personal" },
-                ["Profile 1"] = not settings.missingProfile and { name = "Work" } or nil,
+          elseif contents == "spaces" then
+            return {
+              items = {
+                { name = "Personal", profileId = "default", windowIds = { "home" } },
+                { name = "Work", profileId = "p-2", windowIds = {} },
               },
-            },
-          }
+            }
+          elseif contents == "no profiles" then
+            return { items = {} }
+          end
+          error("invalid JSON")
         end,
       },
       task = {
@@ -252,7 +250,7 @@ local function browser(options)
         name == "lib.url_router"
           or name == "lib.url_router.match"
           or name == "lib.url_adapters.notion"
-          or name == "lib.window_adapters.chromium",
+          or name == "lib.ardia",
         name
       )
       modules[name] =
@@ -280,118 +278,81 @@ test("unmatched URLs decline before resolving apps, profiles, or windows", funct
     "http://localhost:3000/",
     "http://127.0.0.1:8000/",
     "https://example.com/",
+    "https://app.ramp.com/",
+    "https://github.com/Pandoks/.dotfiles",
+    "https://github.com/sieve-data/tofu",
+    "https://example.com/?redirect=https://www.notion.so/",
+    "https://notion.so.example.test/",
   }) do
-    local state = browser({ missingApp = true, missingProfile = true })
+    local state = browser({ missingApp = true })
     assert(state.installed and state.route(url) == "native")
-    assert(state.lookups == 0 and state.reads == 0 and #state.tasks == 0 and #state.logs == 0)
+    assert(state.lookups == 0 and #state.tasks == 0 and #state.logs == 0)
   end
 end)
-test("Ramp domains explicitly launch Work without window matching", function()
-  for _, host in ipairs({
-    "ramp.com",
-    "app.ramp.com",
-    "login.app.ramp.com",
-    "APP.RAMP.COM",
-    "app.ramp.com.",
-  }) do
-    local state = browser()
-    local url = "https://" .. host
+local function expectLink(state, profile, url)
+  local index = #state.tasks
+  local lookup = state.tasks[index]
+  assert(lookup.path == os.getenv("HOME") .. "/.local/bin/ardia")
+  assert(table.concat(lookup.arguments, " ") == "call spaces.list --json")
+  lookup.callback(0, "spaces", "")
+  local task = state.tasks[index + 1]
+  if profile == "Work" then
+    assert(table.concat(task.arguments, " ") == "call windows.create -p profile=p-2 -p url=" .. url)
+  else
+    assert(table.concat(task.arguments, " ") == "call new_tab -p window=home -p url=" .. url)
+    task.callback(0, "", "")
     assert(
-      state.route(url) == true and #state.tasks == 1 and state.tasks[1].path == "/usr/bin/open"
-    )
-    assert(
-      table.concat(state.tasks[1].arguments, " ")
-        == "-n -b net.imput.helium --args --profile-directory=Profile 1 " .. url
+      table.concat(state.tasks[index + 2].arguments, " ") == "call windows.focus -p window=home"
     )
   end
-end)
-test("lookalikes and embedded Ramp URLs remain native", function()
-  for _, host in ipairs({ "notramp.com", "ramp.com.example.test", "example.test" }) do
-    local state = browser()
-    assert(state.route("https://" .. host .. "/ramp.com?redirect=https://app.ramp.com") == "native")
-    assert(#state.tasks == 0 and state.reads == 0)
-  end
-end)
-test("links launch Work for Sieve and Personal for Pandoks, and lookalikes stay native", function()
-  for url, directory in pairs({
-    ["https://github.com/sieve-data/tofu/pull/483"] = "Profile 1",
-    ["https://github.com/sieve-data/"] = "Profile 1",
-    ["https://github.com/orgs/sieve-data/projects/1"] = "Profile 1",
-    ["https://github.com/Pandoks/pandoks.com/pull/330"] = "Default",
-    ["https://github.com/pandoks/.dotfiles"] = "Default",
-    ["https://github.com/Pandoks/sieve-data/"] = "Default",
-    ["https://github.com/Pandoks/.dotfiles/commits?author=person@sievedata.com"] = "Default",
-    ["https://github.com/Pandoks-fork/.dotfiles"] = "native",
-    ["https://github.com/sieve-database/tofu"] = "native",
-    ["https://github.com/orgs/Pandoks/projects/1"] = "native",
-    ["https://example.test/?next=https://github.com/sieve-data/tofu"] = "native",
-    ["https://example.test/?next=https://github.com/Pandoks/.dotfiles"] = "native",
-    ["https://pandoks.awsapps.com/start/#/device?user_code=GPVR-STBQ"] = "Default",
-    ["https://sieve.awsapps.com/start/#/device?user_code=GPVR-STBQ"] = "native",
-    ["https://sieve.ai/blog"] = "Profile 1",
-    ["https://sievedata.com/"] = "Profile 1",
-    ["https://sieve.ghost.io/ghost/"] = "Profile 1",
-    ["https://sieve.atlasgo.cloud/"] = "Profile 1",
-    ["https://sieve-data.notion.site/Page"] = "Profile 1",
-    ["https://sievehq.slack.com/archives/C1/p1"] = "Profile 1",
-    ["https://pandoks.slack.com/archives/C1/p1"] = "native",
-    ["https://meet.google.com/abc-defg-hij?authuser=person%40sievedata.com"] = "Profile 1",
-    ["https://meet.google.com/abc-defg-hij?authuser=person@sievedata.com"] = "Profile 1",
-    ["https://accounts.google.com/o/oauth2/auth?client_id=1&hd=sievedata.com"] = "Profile 1",
-    ["https://accounts.google.com/o/oauth2/auth?hd=notsievedata.com"] = "native",
-    ["https://www.google.com/search?q=sievedata.com"] = "native",
-    ["https://example.test/sievedata.com"] = "native",
-    ["https://meet.google.com/abc-defg-hij"] = "native",
-    ["https://linear.app/sieve/issue/SIE-1/title"] = "Profile 1",
-    ["https://linear.app/pandoks/issue/PAN-1/title"] = "native",
-    ["https://vercel.com/sieve/web"] = "Profile 1",
-    ["https://vercel.com/pandoks/sieve/"] = "native",
-    ["https://console.cloud.google.com/logs/query;tab=x?project=sieve-example"] = "Profile 1",
-    ["https://console.cloud.google.com/logs/query?pli=1&project=sieve-example"] = "Profile 1",
-    ["https://console.cloud.google.com/logs/query?project=personal-example"] = "native",
-    ["https://app.rippling.com/dashboard"] = "Profile 1",
-    ["https://ats.rippling.com/example/jobs"] = "native",
-    ["https://app.ashbyhq.com/interview-briefings/1"] = "Profile 1",
-    ["https://you.ashbyhq.com/meeting/1/"] = "Profile 1",
-    ["https://jobs.ashbyhq.com/example"] = "native",
-    ["https://console.runpod.io/pods"] = "Profile 1",
-    ["https://www.runpod.io/"] = "native",
-  }) do
-    local state = browser()
-    if directory == "native" then
-      assert(state.route(url) == "native" and #state.tasks == 0)
-    else
-      assert(state.route(url) == true and #state.tasks == 1)
-      assert(state.tasks[1].arguments[5] == "--profile-directory=" .. directory)
-    end
-  end
+  assert(#task.arguments == 6 and task.arguments[6] == "url=" .. url and #state.logs == 0)
+end
+test("shortcuts focus a profile's window or create one after launch", function()
+  local state = browser({ closed = true })
+  local ardia = state.environment.require("lib.ardia")
+  assert(ardia("Work")() and #state.tasks == 0)
+  state.launched("Ardia", "launched", {
+    bundleID = function()
+      return "com.ardia.browser"
+    end,
+  })
+  assert(not state.launched)
+  state.tasks[1].callback(0, "spaces", "")
+  assert(table.concat(state.tasks[2].arguments, " ") == "call windows.create -p profile=p-2")
+  state.settings.closed = false
+  assert(ardia("Personal")())
+  state.tasks[3].callback(0, "spaces", "")
+  assert(
+    #state.tasks == 4
+      and table.concat(state.tasks[4].arguments, " ") == "call windows.focus -p window=home"
+  )
 end)
 test("Notion links open in their workspace's browser profile", function()
-  for url, directory in pairs({
-    ["https://app.notion.com/p/sieve-data/document"] = "Profile 1",
-    ["https://app.notion.com/p/Sieve-Data/document"] = "Profile 1",
-    ["https://www.notion.so/sieve-data/Page-3382e03c6a5880368090d9fa3b706f16"] = "Profile 1",
-    ["https://notion.so/sieve-data/document"] = "Profile 1",
-    ["https://www.notion.com/sieve-data/document"] = "Profile 1",
-    ["https://app.notion.com/p/pandoks/document"] = "Default",
-    ["https://app.notion.com/p/kwok/document"] = "Default",
-    ["https://www.notion.so/michelle/document"] = "Default",
-    ["https://notion.com/michelle/document"] = "Default",
+  for url, profile in pairs({
+    ["https://app.notion.com/p/sieve-data/document"] = "Work",
+    ["https://app.notion.com/p/Sieve-Data/document"] = "Work",
+    ["https://www.notion.so/sieve-data/Page-3382e03c6a5880368090d9fa3b706f16"] = "Work",
+    ["https://notion.so/sieve-data/document"] = "Work",
+    ["https://www.notion.com/sieve-data/document"] = "Work",
+    ["https://app.notion.com/p/pandoks/document"] = "Personal",
+    ["https://app.notion.com/p/kwok/document"] = "Personal",
+    ["https://www.notion.so/michelle/document"] = "Personal",
+    ["https://notion.com/michelle/document"] = "Personal",
   }) do
     local state = browser()
     assert(state.route(url) == true and #state.tasks == 1)
-    assert(state.tasks[1].arguments[5] == "--profile-directory=" .. directory)
+    expectLink(state, profile, url)
   end
 end)
 test("page-ID-only Notion links open in the workspace Notion reports", function()
   for _, case in ipairs({
-    { "Codenames-3382e03c6a5880368090d9fa3b706f16", "sieve-data", "Profile 1" },
-    { "Codenames-3382E03C6A5880368090D9FA3B706F16", "sieve-data", "Profile 1" },
-    { "3382e03c6a5880368090d9fa3b706f16", "kwok", "Default" },
-    { "3382e03c-6a58-8036-8090-d9fa3b706f16", "sieve-data", "Profile 1" },
-    { "Codenames-3382E03C-6A58-8036-8090-D9FA3B706F16", "sieve-data", "Profile 1" },
+    { "Codenames-3382e03c6a5880368090d9fa3b706f16", "sieve-data", "Work" },
+    { "Codenames-3382E03C6A5880368090D9FA3B706F16", "sieve-data", "Work" },
+    { "3382e03c6a5880368090d9fa3b706f16", "kwok", "Personal" },
+    { "3382e03c-6a58-8036-8090-d9fa3b706f16", "sieve-data", "Work" },
+    { "Codenames-3382E03C-6A58-8036-8090-D9FA3B706F16", "sieve-data", "Work" },
   }) do
-    local url, domain, directory = "https://app.notion.com/p/" .. case[1], case[2], case[3]
+    local url, domain, profile = "https://app.notion.com/p/" .. case[1], case[2], case[3]
     local state = browser()
     assert(state.route(url) == true and #state.tasks == 1)
     local lookup = state.tasks[1]
@@ -402,8 +363,8 @@ test("page-ID-only Notion links open in the workspace Notion reports", function(
         :find('"blockId":"3382e03c-6a58-8036-8090-d9fa3b706f16"', 1, true)
     )
     lookup.callback(0, "notion:" .. domain, "")
-    assert(#state.tasks == 2 and state.tasks[2].arguments[5] == "--profile-directory=" .. directory)
-    assert(state.tasks[2].arguments[6] == url and #state.logs == 0)
+    assert(#state.tasks == 2)
+    expectLink(state, profile, url)
   end
 end)
 test("router.by reports actions that finish later exactly once", function()
@@ -588,44 +549,29 @@ test("invalid HTTP URLs fail before any action", function()
   local state = browser()
   assert(state.route(nil) == false and #state.logs == 1)
 end)
-test("a missing browser fails without native fallback", function()
-  local state = browser({ missingApp = true })
-  assert(state.route("https://app.ramp.com/") == false and #state.logs == 1 and #state.tasks == 0)
-end)
-test("a missing profile opens the link in the browser without one", function()
-  for _, options in ipairs({ { missingProfile = true }, { localStateCode = 2 } }) do
-    local state = browser(options)
-    assert(state.route("https://app.ramp.com/") == true and #state.logs == 0 and #state.tasks == 1)
-    assert(
-      table.concat(state.tasks[1].arguments, " ")
-        == "-n -b net.imput.helium --args https://app.ramp.com/"
-    )
-  end
-end)
-test("an unreadable or corrupt profile list fails without opening the link", function()
-  for _, options in ipairs({ { localStateCode = 13 }, { corruptLocalState = true } }) do
-    local state = browser(options)
-    assert(state.route("https://app.ramp.com/") == false and #state.logs == 1 and #state.tasks == 0)
-  end
-end)
-test("direct Chromium actions retain their default failure reporter", function()
-  local state = browser({ missingApp = true })
-  local open = state.environment.require("lib.window_adapters.chromium").url({
-    bundleID = "net.imput.helium",
-    profile = "Work",
-  })
-  assert(open("https://example.com/") == false and #state.logs == 1 and #state.tasks == 0)
-  assert(state.logs[1] == "Could not resolve Chromium browser net.imput.helium")
+test("a missing browser or profile fails without native fallback", function()
+  local state = browser({ closed = true, missingApp = true })
+  assert(
+    state.route("https://notion.so/sieve-data/") == false and #state.logs == 1 and #state.tasks == 0
+  )
+  state = browser()
+  assert(state.route("https://notion.so/sieve-data/") == true)
+  state.tasks[1].callback(0, "no profiles", "")
+  assert(#state.tasks == 1 and #state.logs == 1 and state.logs[1] == "Missing Ardia profile: Work")
 end)
 test("browser task creation and start failures are not retried", function()
   for _, options in ipairs({ { missingTask = true }, { startFailure = true } }) do
     local state = browser(options)
-    assert(state.route("https://app.ramp.com/") == false and #state.tasks == 1 and #state.logs == 1)
+    assert(
+      state.route("https://notion.so/sieve-data/") == false
+        and #state.tasks == 1
+        and #state.logs == 1
+    )
   end
 end)
 test("browser process failure reports once after dispatch", function()
   local state = browser()
-  assert(state.route("https://app.ramp.com/") == true)
+  assert(state.route("https://notion.so/sieve-data/") == true)
   state.tasks[1].callback(1, "", "profile process failed")
   assert(
     #state.tasks == 1 and #state.logs == 1 and state.logs[1]:find("profile process failed", 1, true)
@@ -633,22 +579,23 @@ test("browser process failure reports once after dispatch", function()
 end)
 test("quotes and Unicode remain a single process argument", function()
   local state = browser()
-  local url = 'https://app.ramp.com/path?quote="&value=\\&title=工作#test'
+  local url = 'https://notion.so/sieve-data/path?quote="&value=\\&title=工作#test'
   assert(state.route(url) == true)
-  assert(#state.tasks[1].arguments == 6 and state.tasks[1].arguments[6] == url)
+  expectLink(state, "Work", url)
 end)
 test("direct Hammerspoon HTTP events invoke the native helper once", function()
   local state = browser()
   local url = 'http://localhost:3000/path?quote="&value=\\#test'
   state.callback("http", "localhost", {}, url)
-  assert(#state.tasks == 1 and state.reads == 0)
+  assert(#state.tasks == 1)
   assert(state.tasks[1].path == "/Applications/Router.app/Contents/MacOS/HammerspoonURLRouter")
   assert(state.tasks[1].arguments[1] == "--native" and state.tasks[1].arguments[2] == url)
 end)
 test("direct matched HTTP events do not invoke native handling", function()
   local state = browser()
-  state.callback("https", "app.ramp.com", {}, "https://app.ramp.com/")
-  assert(#state.tasks == 1 and state.tasks[1].arguments[5] == "--profile-directory=Profile 1")
+  state.callback("https", "notion.so", {}, "https://notion.so/sieve-data/")
+  assert(#state.tasks == 1)
+  expectLink(state, "Work", "https://notion.so/sieve-data/")
 end)
 test("native helper failures log without reopening", function()
   for _, options in ipairs({
@@ -763,16 +710,18 @@ end)
 test("the helper port routes encoded requests with the current generation", function()
   local state = browser()
   assert(#state.ports == 1 and state.ports[1].name == "local.pandoks.HammerspoonURLRouter.route")
-  assert(state.request("generation-1\nhttps://app.ramp.com/") == "true" and #state.tasks == 1)
+  assert(
+    state.request("generation-1\nhttps://notion.so/sieve-data/") == "true" and #state.tasks == 1
+  )
   assert(state.request("generation-1\nhttps://example.com/") == "native" and #state.logs == 0)
-  assert(state.request("older\nhttps://app.ramp.com/") == "false" and #state.logs == 1)
+  assert(state.request("older\nhttps://notion.so/sieve-data/") == "false" and #state.logs == 1)
   for _, request in ipairs({
-    { "generation-1\nhttps://app.ramp.com/", 2 },
+    { "generation-1\nhttps://notion.so/sieve-data/", 2 },
     { nil, 1 },
-    { "https://app.ramp.com/", 1 },
+    { "https://notion.so/sieve-data/", 1 },
     { "generation-1\n", 1 },
-    { "\nhttps://app.ramp.com/", 1 },
-    { "generation-1\nhttps://app.ramp.com/\nhttps://example.com/", 1 },
+    { "\nhttps://notion.so/sieve-data/", 1 },
+    { "generation-1\nhttps://notion.so/sieve-data/\nhttps://example.com/", 1 },
     { "generation-1\nfile:///var/tmp/test", 1 },
   }) do
     local logs = #state.logs
@@ -817,7 +766,7 @@ test("publication failures preserve the last acknowledged actions", function()
       },
     }))
     assert(state.router.status().generation == "generation-1" and state.router.status().ready)
-    assert(state.route("https://app.ramp.com/") == true and #state.tasks == 1)
+    assert(state.route("https://notion.so/sieve-data/") == true and #state.tasks == 1)
     assert(#state.publications == 1 and #state.logs == 1)
   end
 end)
@@ -877,38 +826,5 @@ test("malformed pattern suffixes fail explicitly without poisoning valid routing
   assert(state.installed and state.route("https://example.com/test") == false)
   assert(#state.logs == 1 and #state.tasks == 0)
   assert(state.route("https://other.com/") == "native")
-end)
-test("chromium.url caches Local State by stat signature and pathwatcher events", function()
-  local state = browser({
-    localStateStat = { ino = 10, modification = 100, change = 100, size = 512 },
-  })
-  assert(
-    state.route("https://app.ramp.com/") == true
-      and state.reads == 1
-      and state.tasks[1].arguments[5] == "--profile-directory=Profile 1"
-  )
-  assert(
-    state.route("https://app.ramp.com/second") == true
-      and state.reads == 1
-      and state.tasks[2].arguments[5] == "--profile-directory=Profile 1"
-  )
-  assert(
-    state.route("https://app.notion.com/p/pandoks/document") == true
-      and state.reads == 1
-      and state.tasks[3].arguments[5] == "--profile-directory=Default"
-  )
-  -- Replacing Local State with the same modification timestamp still invalidates via inode/size.
-  state.settings.localStateStat = { ino = 11, modification = 100, change = 100, size = 512 }
-  assert(
-    state.route("https://app.ramp.com/third") == true
-      and state.reads == 2
-      and state.tasks[4].arguments[5] == "--profile-directory=Profile 1"
-  )
-  -- Pathwatcher invalidates even if stat metadata stays identical.
-  assert(state.pathwatchers and #state.pathwatchers == 1 and state.pathwatchers[1].started)
-  state.pathwatchers[1].callback({ state.pathwatchers[1].dir .. "/Local State" })
-  state.settings.missingProfile = true
-  assert(state.route("https://app.ramp.com/fourth") == true and state.reads == 3)
-  assert(#state.tasks == 5 and #state.tasks[5].arguments == 5 and #state.logs == 0)
 end)
 print("RESULT " .. passed .. " passed, 0 failed")
