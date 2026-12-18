@@ -2,6 +2,22 @@
   "mcpServers": {
     "mcphub": {
       "serverUrl": "https://mcphub.tailb2c81d.ts.net/mcp"
+    },
+    "ardia-sieve": {
+      "command": "sh",
+      "args": ["-c", "exec ~/.config/mise/scripts/ardia-mcp.sh sieve mcp"]
+    },
+    "ardia-m1-max": {
+      "command": "sh",
+      "args": ["-c", "exec ~/.config/mise/scripts/ardia-mcp.sh m1-max mcp"]
+    },
+    "computer-sieve": {
+      "command": "sh",
+      "args": ["-c", "exec ~/.config/mise/scripts/ardia-mcp.sh sieve computer mcp"]
+    },
+    "computer-m1-max": {
+      "command": "sh",
+      "args": ["-c", "exec ~/.config/mise/scripts/ardia-mcp.sh m1-max computer mcp"]
     }
   }
 }

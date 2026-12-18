@@ -97,6 +97,7 @@ done
 "~/.claude/settings.json" = "../../.claude/settings.json"
 "~/.claude/statusline.sh" = "../../.claude/statusline.sh"
 "~/.claude/mods/subagent-model" = "../../.claude/mods/subagent-model"
+"~/.claude/mods/ardia" = "../../.claude/mods/ardia"
 "~/.claude/CLAUDE.md" = "../../AGENTS.md"
 
 "~/.codex/AGENTS.md" = "../../AGENTS.md"
