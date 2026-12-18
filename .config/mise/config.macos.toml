@@ -11,6 +11,7 @@
 "brew:ykman" = "latest"
 
 "mas:937984704" = "latest" # Amphetamine
+"mas:539883307" = "latest" # LINE
 "mas:497799835" = "latest" # Xcode
 
 "brew-cask:ghostty" = "latest"
