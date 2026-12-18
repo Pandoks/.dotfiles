@@ -102,7 +102,7 @@ chatgpt = { uris = "https://persistent.oaistatic.com/codex-app-prod/linux/deb", 
 
 "aur:claude-desktop" = "latest"
 "aur:chatgpt-desktop" = "latest"
-"aur:ardia-bin" = "latest"
+"aur:ardia-bin" = { version = "latest", os = "linux/x64" }
 
 [bootstrap.directories."/etc/udev/rules.d"]
 
