@@ -3,12 +3,21 @@ local bundleId = "com.ardia.browser"
 local cli = os.getenv("HOME") .. "/.local/bin/ardia"
 local pending = {}
 local watcher
+local latestShortcut = 0
 
 return function(name)
   return function(url, report)
+    if not url then
+      latestShortcut = latestShortcut + 1
+    end
+    local shortcut = latestShortcut
     report = report or logger.error
+
     local function call(arguments, done)
       local task = hs.task.new(cli, function(code, output, message)
+        if not url and shortcut ~= latestShortcut then
+          return
+        end
         if code ~= 0 then
           report("Ardia " .. arguments[2] .. " failed: " .. message)
         elseif done then

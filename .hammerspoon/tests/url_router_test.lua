@@ -327,6 +327,17 @@ test("shortcuts focus a profile's window or create one after launch", function()
       and table.concat(state.tasks[4].arguments, " ") == "call windows.focus -p window=home"
   )
 end)
+test("a late shortcut cannot steal focus and a pending link still opens", function()
+  local state = browser()
+  local ardia = state.environment.require("lib.ardia")
+  local url = "https://notion.so/sieve-data/document"
+  assert(ardia("Work")() and state.route(url) and ardia("Personal")())
+  state.tasks[3].callback(0, "spaces", "")
+  state.tasks[1].callback(0, "spaces", "")
+  state.tasks[2].callback(0, "spaces", "")
+  assert(table.concat(state.tasks[4].arguments, " ") == "call windows.focus -p window=home")
+  assert(#state.tasks == 5 and state.tasks[5].arguments[6] == "url=" .. url)
+end)
 test("Notion links open in their workspace's browser profile", function()
   for url, profile in pairs({
     ["https://app.notion.com/p/sieve-data/document"] = "Work",
