@@ -28,6 +28,7 @@
 "brew-cask:chatgpt" = "latest"
 "brew-cask:claude" = "latest"
 "brew-cask:notion-calendar" = "latest"
+"brew-cask:google-drive" = "latest"
 "brew-cask:proton-drive" = "latest"
 "brew-cask:proton-pass" = "latest"
 "brew-cask:protonvpn" = "latest"
