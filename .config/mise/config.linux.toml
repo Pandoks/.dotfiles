@@ -15,23 +15,6 @@ sh "$script"
 
 [bootstrap.hooks.post-packages]
 run = '''
-if command -v apt-get >/dev/null && [ ! -x /usr/bin/rclone-manager ]; then
-  (
-    case "$(dpkg --print-architecture)" in
-      amd64) arch=x64; checksum=2ecef85124efed7dbbdc69f88ea4f9f0e419557c09a6662c9d51ad1dae7c9b2a ;;
-      arm64) arch=arm64; checksum=fc90224cd3791bc2e113786bea8b1fab51a71f2ecd93b719a5c431e08cbd1ce7 ;;
-      *) exit 0 ;;
-    esac
-
-    version=0.3.8
-    package=$(mktemp --suffix=.deb)
-    trap 'rm -f "$package"' EXIT
-    curl -fsSL "https://github.com/Zarestia-Dev/rclone-manager/releases/download/v$version/rclone-manager-$version-linux-$arch.deb" -o "$package"
-    echo "$checksum  $package" | sha256sum -c -
-    sudo apt-get install -y "$package"
-  )
-fi
-
 if command -v apt-get >/dev/null && [ "$(dpkg --print-architecture)" = amd64 ] && [ ! -x /usr/bin/ardia ]; then
   version=0.2.51
   package=$(mktemp --suffix=.deb)
@@ -119,7 +102,6 @@ chatgpt = { uris = "https://persistent.oaistatic.com/codex-app-prod/linux/deb", 
 
 "aur:claude-desktop" = "latest"
 "aur:chatgpt-desktop" = "latest"
-"aur:rclone-manager" = "latest"
 "aur:ardia-bin" = { version = "latest", os = "linux/x64" }
 
 [bootstrap.directories."/etc/udev/rules.d"]
