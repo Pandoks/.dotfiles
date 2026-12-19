@@ -8,6 +8,9 @@ local utils = require("lib.utils")
 ---@field tail string the latest analysis window
 ---@field peak number loudest window so far (0..1)
 ---@field peaks number[] per-band slow-decaying maximum, for auto-gain
+---@field frames integer audible windows used to learn the background
+---@field recent number[] short-term band levels
+---@field averages number[] longer-term band levels
 ---@field floor? number room loudness (0..1): falls instantly, rises slowly
 ---@field bins integer[] band edges in FFT bins, 0..bands
 ---@field task? hs.task nil once ffmpeg exits
@@ -142,6 +145,9 @@ function recorder.start(bands, backend, onError)
     tail = "",
     peak = 0,
     peaks = {},
+    frames = 0,
+    recent = {},
+    averages = {},
     bins = bins,
     task = task,
     pid = 0,
@@ -155,7 +161,7 @@ function recorder.start(bands, backend, onError)
 end
 
 ---@param recording DictationRecording
----@return number[]? bands each 0..1: auto-gained shape times loudness over the room
+---@return number[]? bands each 0..1: auto-gained shape above the room or band background
 function recorder.analyze(recording)
   local fresh = recording.fresh
   recording.fresh = ""
@@ -168,20 +174,53 @@ function recorder.analyze(recording)
   local level, energy, peak, bands = stream.analyze(pcm, recording.bins)
   -- Every window since the last frame counts toward the peak: a busy main thread can leave several.
   recording.peak = math.max(recording.peak, peak)
-  -- Bars move only above the room's floor, which starts at most ~-38 dBFS: speech may open a take.
+  -- Speech may open a take, so the room starts at most ~-38 dBFS.
   if energy > 0 then
     recording.floor = math.min(level, recording.floor and recording.floor + 0.002 or 0.3)
   end
   -- Full at ~11 dB over the room.
   local gain = math.max(0, math.min(1, (level - (recording.floor or level) - 0.08) / 0.2))
+
   local loudest, peaks = 0, recording.peaks
+  local recent, averages = recording.recent, recording.averages
+  local current, background = 0, 0
   for band = 1, #bands do
     peaks[band] = math.max((peaks[band] or 1e-4) * 0.999, bands[band])
     loudest = math.max(loudest, peaks[band])
+    if level > 0 then
+      local previous = recent[band] or bands[band]
+      recent[band] = previous + (bands[band] - previous) * 0.25
+      averages[band] = averages[band] or bands[band]
+
+      local width = recording.bins[band] - recording.bins[band - 1]
+      current = current + recent[band] * width
+      background = background + averages[band] * width
+    end
   end
-  -- Peaks floored at 0.4 of the loudest, or the first word after silence fills every band.
+
+  -- Discount a volume increase shared across the spectrum before boosting individual bands.
+  local scale = math.max(1, current / (background + 1e-6))
+  if level > 0 then
+    recording.frames = recording.frames + 1
+  end
   for band = 1, #bands do
-    bands[band] = gain
+    local bandGain = gain
+    if level > 0 then
+      -- Wider bands average more bins, so smaller rises stand out above random noise.
+      local width = recording.bins[band] - recording.bins[band - 1]
+      local average = averages[band]
+      local room = average * scale
+      local rise = (recent[band] / (room + 1e-6) - 1) * math.sqrt(width)
+      bandGain = math.max(gain, math.min(1, (rise - 0.55) * 4))
+
+      -- Only slow learning for the excess above the room, or a volume step looks like speech.
+      local weight = recording.frames <= 15 and 1 / recording.frames or 0.025
+      local bandWeight = recording.frames > 15 and rise > 0.25 and 0.002 or weight
+      averages[band] = average + (room - average) * weight + (bands[band] - room) * bandWeight
+    end
+
+    -- The first word after silence would otherwise fill every band.
+    bands[band] = bandGain
       * math.min(1, bands[band] / (math.max(peaks[band], loudest * 0.4) + 1e-6)) ^ 0.5
   end
   return bands
