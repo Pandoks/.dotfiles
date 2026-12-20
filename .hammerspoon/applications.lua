@@ -1,10 +1,5 @@
-local chromium = require("lib.window_adapters.chromium")
+local ardia = require("lib.ardia")
 local windowProfiles = require("window_profiles")
-
-local personal = chromium.window({ bundleID = "net.imput.helium", profile = "Personal" })
-local work = chromium.window({ bundleID = "net.imput.helium", profile = "Work" })
-windowProfiles.track(personal)
-windowProfiles.track(work)
 
 NeedsToBeHiddenPids = {}
 ApplicationWatcher = hs.application.watcher.new(function(_, event, application)
@@ -33,12 +28,8 @@ hs.hotkey.bind({ "cmd", "shift" }, "h", function()
   end
 end)
 
-hs.hotkey.bind({ "alt" }, "s", function()
-  windowProfiles.open(personal)
-end)
-hs.hotkey.bind({ "alt" }, "a", function()
-  windowProfiles.open(work)
-end)
+hs.hotkey.bind({ "alt" }, "s", ardia("Personal"))
+hs.hotkey.bind({ "alt" }, "a", ardia("Work"))
 hs.hotkey.bind({ "alt" }, "n", function()
   windowProfiles.open({ bundleId = "com.apple.MobileSMS", space = 6 })
 end)

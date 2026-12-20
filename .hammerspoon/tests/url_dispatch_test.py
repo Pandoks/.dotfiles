@@ -109,19 +109,19 @@ do {
         assert not any(line.startswith(("OPEN ", "BROWSER", "RESOLVE")) for line in lines)
     print("PASS native client warm-up never opens a browser and accepts only the expected absent loopback handler")
     for name, url, mode, handlers, fail, universal, resolve, browser, opened, success in [
-        ("native app takes precedence without Helium installed", "https://example.com/", "success", routers + ",com.apple.Safari", False, 1, 0, 0, None, True),
-        ("wrapped absence opens Helium despite Safari ranking first", "https://example.com/", "missing", routers + ",com.apple.Safari,net.imput.helium", False, 1, 0, 1, "net.imput.helium", True),
-        ("HTTP direct absence opens Helium", "http://localhost:3000/", "direct", routers + ",net.imput.helium,com.apple.Safari", False, 1, 0, 1, "net.imput.helium", True),
-        ("uppercase HTTPS opens Helium", "HTTPS://example.com/", "missing", "net.imput.helium", False, 1, 0, 1, "net.imput.helium", True),
+        ("native app takes precedence without Ardia installed", "https://example.com/", "success", routers + ",com.apple.Safari", False, 1, 0, 0, None, True),
+        ("wrapped absence opens Ardia despite Safari ranking first", "https://example.com/", "missing", routers + ",com.apple.Safari,com.ardia.browser", False, 1, 0, 1, "com.ardia.browser", True),
+        ("HTTP direct absence opens Ardia", "http://localhost:3000/", "direct", routers + ",com.ardia.browser,com.apple.Safari", False, 1, 0, 1, "com.ardia.browser", True),
+        ("uppercase HTTPS opens Ardia", "HTTPS://example.com/", "missing", "com.ardia.browser", False, 1, 0, 1, "com.ardia.browser", True),
         ("custom schemes use their registered app", "slack://example", "missing", "org.hammerspoon.Hammerspoon,com.tinyspeck.slackmacgap", False, 0, 1, 0, "com.tinyspeck.slackmacgap", True),
         ("file URLs use their registered app", "file:///var/tmp/example.html", "missing", routers + ",com.apple.Safari", False, 0, 1, 0, "com.apple.Safari", True),
-        ("actual native launch errors do not fall back", "https://example.com/", "denied", "com.apple.Safari,net.imput.helium", False, 1, 0, 0, None, False),
-        ("Helium launch errors never try another app", "https://example.com/", "missing", "com.apple.Safari,net.imput.helium", True, 1, 0, 1, "net.imput.helium", False),
-        ("missing Helium does not select Safari", "https://example.com/", "missing", routers + ",com.apple.Safari", False, 1, 0, 1, None, False),
+        ("actual native launch errors do not fall back", "https://example.com/", "denied", "com.apple.Safari,com.ardia.browser", False, 1, 0, 0, None, False),
+        ("Ardia launch errors never try another app", "https://example.com/", "missing", "com.apple.Safari,com.ardia.browser", True, 1, 0, 1, "com.ardia.browser", False),
+        ("missing Ardia does not select Safari", "https://example.com/", "missing", routers + ",com.apple.Safari", False, 1, 0, 1, None, False),
         ("no custom scheme handlers fails explicitly", "slack://example", "missing", "", False, 0, 1, 0, None, False),
         ("only routers cannot recurse", "slack://example", "missing", routers, False, 0, 1, 0, None, False),
         ("invalid bundles are skipped", "slack://example", "missing", "invalid,com.tinyspeck.slackmacgap", False, 0, 1, 0, "com.tinyspeck.slackmacgap", True),
-        ("URL query and fragment survive handoff", "https://example.com/path?quote=%22&value=%5C#test", "missing", "net.imput.helium", False, 1, 0, 1, "net.imput.helium", True),
+        ("URL query and fragment survive handoff", "https://example.com/path?quote=%22&value=%5C#test", "missing", "com.ardia.browser", False, 1, 0, 1, "com.ardia.browser", True),
     ]:
         environment = dict(os.environ, URL_TEST_URL=url, URL_TEST_NATIVE=mode, URL_TEST_HANDLERS=handlers, URL_TEST_OPEN_FAIL=str(int(fail)))
         result = subprocess.run([str(binary)], env=environment, capture_output=True, text=True, check=True, timeout=10)
