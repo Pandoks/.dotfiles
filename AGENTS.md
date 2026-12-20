@@ -20,8 +20,7 @@ These defaults yield to a project's AGENTS.md or my chat message.
   diagram for mechanisms and flows with concrete values, an interactive one when varying inputs
   explains outcomes; inline where supported, never a table alone when I asked for a visual. Explain
   plainly with one real example of inputs and outputs, defining new terms.
-- Give short status updates (done, running, blocked, next) during long work at milestones or my
-  requested interval.
+- Give short updates (done, running, blocked, next) during long work at milestones or my interval.
 - Write documents for others plainly for the stated audience, conclusion first, keeping the evidence
   that carries the argument and the existing tone.
 
@@ -60,6 +59,7 @@ These defaults yield to a project's AGENTS.md or my chat message.
   Separate logical blocks with blank lines.
 - Unless asked, leave everything outside the task alone (`~`, services, global installs, shared or
   customer storage); test-only tools can go in `/var/tmp`. List anything you wrote outside the repo.
+- When adding a tool or app, cover every OS the repo configures that supports it; say which don't.
 - Update anything I'm tracking in the same step as the change affecting it.
 
 ## Autonomy
@@ -76,7 +76,7 @@ These defaults yield to a project's AGENTS.md or my chat message.
   get my agreement before changing my working tree.
 - Commit or push only when asked. Once asked to commit or push to a specific branch or PR, later
   fixes in this conversation may go there; report each SHA. New branches, PRs, or pushes elsewhere
-  need their own request. Don't mention that you didn't commit.
+  need their own request. Don't mention that you didn't commit. No draft PRs unless I ask.
 - Use mise for configured tools and env vars. Before loading an unfamiliar or untrusted config,
   inspect its files, parent configs, and any executable content they reference, then use
   `mise config ls` and `mise exec --`. Use command-scoped trust only for reviewed effects within the
