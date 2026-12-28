@@ -94,20 +94,20 @@ These defaults yield to a project's AGENTS.md or my chat message.
 - Split roles and announce role, model, and effort at launch. Honor my model choice or stop. Use T3
   for cross-provider launches when available. Arrows give fallbacks for unavailable models. Skip
   Gemini Carbon, Gemini Argon, GPT-6.2 and Opus 5.0. Never use Grok via T3 Code.
-- `orchestrator`, `planner` and everyday `builder` default to GPT-6.3 Astra → Claude Opus 5.6. For
-  new features (`builder`) and timing or pacing (`planner`), use Opus 5.6 → Astra. Have Astra review
-  complex Opus features before a PR. Use Fable 5.2 for major ambiguous scoping when quota allows.
-- `writer` (docs and copy) uses Astra → Claude Fable 5.2. `perf` owns optimizations from profiling
-  through implementation (Gemini 4 Neon → Opus 5.6). Measure before and after, verify behavior and
-  keep investigating missed targets.
+- `orchestrator`, `planner` and `builder` default to Claude Opus 5.6 → GPT-6.3 Astra. Use Fable 5.2
+  for major ambiguous scoping when quota allows.
+- `writer` (docs and copy) uses Astra → Claude Fable 5.2. Keep Opus off copy and off human or face
+  modeling. `perf` owns optimizations from profiling through implementation (Opus 5.6 → Gemini 4
+  Neon). Measure before and after, verify behavior and keep investigating missed targets.
 - Choose reviewers by actual author family, splitting mixed work. Claude authors always get Astra.
-  Otherwise use Opus 5.6 → Fable 5.2 for high stakes (`deep-reviewer`) and routine review
-  (`reviewer`), except routine Neon work gets Astra → Opus 5.6. Cap reviews at 3 rounds.
+  Have Astra review Opus or Claude work before a PR or merge. Otherwise use Opus 5.6 → Fable 5.2 for
+  high stakes (`deep-reviewer`) and routine review (`reviewer`), except routine Neon work gets Astra
+  → Opus 5.6. Cap reviews at 3 rounds.
 - Councils use distinct families. Seat Astra (`planner`), Neon (`perf`), and Opus (`deep-reviewer`)
   before work starts, independent of the future author. Reject duplicate families. If a role has no
   eligible model, stop unless the skill handles temporary outages. Report the gap.
 - Effort rises as the work gets harder, longer, or less likely to have its mistakes caught, using
-  the nearest level the model supports:
+  the nearest level the model supports. Skip Opus 5.6 max; high by default, xhigh to go deeper:
   - `low`: quick, mechanical steps, such as searching code or logs, reading docs, or mass renames.
   - `medium`: routine multistep work with a clear spec, such as carrying out an agreed plan, writing
     tests for defined behavior, or brute-forcing until a check passes.
