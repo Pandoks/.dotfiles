@@ -110,23 +110,31 @@ These defaults yield to a project's AGENTS.md or my chat message.
   - **Claude Fable 5.2:** hairy or high-stakes reviews, and big ambiguous scoping when quota allows.
     Usage is scarce; use sparingly.
   - Never use Gemini Carbon, Gemini Argon, GPT-6.2, or Opus 5. Don't use Grok via T3 Code.
-- Roles (exact names). Use the primary model; if it cannot run, use the fallback:
+- Roles (exact names). Resolve each role to one named model. Use the primary; if it cannot run, use
+  the fallback unless a family or council rule below forbids that fallback:
 
-  | Role            | Primary         | Fallback         | Use for                                                                                                                   |
-  | --------------- | --------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------- |
-  | `builder`       | GPT-6.3 Astra   | Claude Opus 5.6  | Implementation, PR fixes, bug hunts, UI, features                                                                         |
-  | `reviewer`      | other family    | —                | Routine review. Astra reviews Opus work; Opus reviews Astra work. Must be a different model family than whoever built it. |
-  | `deep-reviewer` | Claude Opus 5.6 | Claude Fable 5.2 | Hairy, high-stakes, or security-sensitive diffs                                                                           |
-  | `perf`          | Gemini 4 Neon   | Claude Opus 5.6  | Performance work. Always measure before and after.                                                                        |
-  | `orchestrator`  | GPT-6.3 Astra   | —                | Holding the goal and launching other roles                                                                                |
-  | `planner`       | GPT-6.3 Astra   | Claude Fable 5.2 | Scoping and fuzzy planning. Use Fable for big ambiguous scoping if quota allows.                                          |
-  | `writer`        | GPT-6.3 Astra   | —                | Docs and copy. Do not use Opus.                                                                                           |
+  | Role            | Primary         | Fallback         | Use for                                                                                       |
+  | --------------- | --------------- | ---------------- | --------------------------------------------------------------------------------------------- |
+  | `builder`       | GPT-6.3 Astra   | Claude Opus 5.6  | Implementation, PR fixes, bug hunts, UI, features                                             |
+  | `reviewer`      | Claude Opus 5.6 | Claude Fable 5.2 | Routine review of GPT-6.3 Astra builds. Use the mapping below for other builders.             |
+  | `deep-reviewer` | Claude Opus 5.6 | Claude Fable 5.2 | Hairy, high-stakes, or security-sensitive diffs. If the builder is Claude, use GPT-6.3 Astra. |
+  | `perf`          | Gemini 4 Neon   | Claude Opus 5.6  | Performance work. Always measure before and after.                                            |
+  | `orchestrator`  | GPT-6.3 Astra   | Claude Opus 5.6  | Holding the goal and launching other roles                                                    |
+  | `planner`       | GPT-6.3 Astra   | Claude Fable 5.2 | Scoping and fuzzy planning. Use Fable for big ambiguous scoping if quota allows.              |
+  | `writer`        | GPT-6.3 Astra   | Claude Fable 5.2 | Docs and copy. Do not use Opus.                                                               |
 
-- If a `reviewer` would be the same family as the builder, switch to the other family.
+- `reviewer` mapping:
+  - builder GPT-6.3 Astra → reviewer Claude Opus 5.6; fallback Claude Fable 5.2
+  - builder Claude Opus 5.6 or Claude Fable 5.2 → reviewer GPT-6.3 Astra
+  - builder Gemini 4 Neon → reviewer GPT-6.3 Astra; fallback Claude Opus 5.6
+- If a `reviewer` or `deep-reviewer` would be the same family as the builder, switch to the mapped
+  model from a different family.
+- Councils use different model families, never copies of one model. If a council fallback would put
+  two members in the same family, do not use that fallback. Example: `planner` fallback Claude Fable
+  5.2 plus `deep-reviewer` Claude Opus 5.6 or Claude Fable 5.2 is two Anthropic seats.
 - For truly hard optimization, no model alone reaches the target. Instrument, measure, and dig in
   rather than accepting a ~30% win.
-- **Reviews:** cap reviews at 3 rounds. Councils use different model families, never copies of one
-  model.
+- **Reviews:** cap reviews at 3 rounds.
 - **Orchestrate:** a council of different model families brainstorms many approaches, implement and
   compare them, write a clean final implementation, then run a review loop.
 - Effort rises as the work gets harder, longer, or less likely to have its mistakes caught, using
