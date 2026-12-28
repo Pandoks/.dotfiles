@@ -91,21 +91,44 @@ These defaults yield to a project's AGENTS.md or my chat message.
   agents or review loops). Unless your brief asks for a specific output format, skip the `pr-ready`
   handoff and return a short summary (result, checks, paths, open issues) with long detail in a
   scratch file outside the repo (or at the path your brief names).
-- For each agent you start, choose its model and effort from the work it will do unless I named a
-  model, and state both when you start it. Use other providers' models when the harness can start
-  them, else your own. Split jobs whose parts get different choices; examples aren't exhaustive.
-- Which model to use:
-  - **GPT-6.3 Astra:** default for writing code: implementation, PR fixes, bug hunts, UI, and
-    structured swarms. 400K+ context. Not an automatic PR reviewer.
-  - **Gemini 4 Neon:** performance work, deleting or simplifying code, and docs, `AGENTS.md`, and
-    skills. Leads long, messy multi-day swarms, so don't interrupt it mid-run.
-  - **Claude Fable 5.2:** big or high-stakes PR reviews, hard scoping, unsticking loops, and
-    orchestration where taste really matters. Usage is limited; not the main writer.
-  - **Claude Opus 5.5:** non-essential Claude-side work where Fable is overkill—routine or small
-    reviews, light scoping, quick second opinions, and other low-stakes judgment tasks—plus spare
-    reviewer from a second model family.
-  - **Reviews:** the reviewer comes from a different model family than the writer. Cap reviews at 3
-    rounds. Councils use different model families, never copies of one model.
+- For each agent you start, assign a role from the table below, then pick that role's model and an
+  effort unless I named a model. State role, model, and effort when you start it. Use other
+  providers' models when the harness can start them, else your own. Split jobs whose parts get
+  different roles.
+- Skills assign work to a role name, not a model. Resolve the role here unless I named a model.
+- Models:
+  - **GPT-6.3 Astra (Codex):** default for almost everything: architecture, design, 3D, game
+    development, orchestration, coherence, and day-to-day building. Stronger than Fable 5.2 and
+    cheaper than Opus for most real work. Close to Opus 5.6 for building; either is fine.
+  - **Claude Opus 5.6:** strong builder for features. Workflow: "Opus, make this feature; if the
+    tech gets complex ask Astra to review before making a PR." Good at planning around time and
+    pacing. First model to beat Neon at grinding out performance fixes. Weak at writing copy,
+    drawing faces, and chatting. Default for non-essential Claude work because Fable usage is
+    scarce.
+  - **Gemini 4 Neon:** extreme performance optimization; often makes apps about 4x faster than Opus.
+    Gets lost too easily on general tasks, so keep it on `perf`.
+  - **Claude Fable 5.2:** hairy or high-stakes reviews, and big ambiguous scoping when quota allows.
+    Usage is scarce; use sparingly.
+  - Never use Gemini Carbon, Gemini Argon, GPT-6.2, or Opus 5. Don't use Grok via T3 Code.
+- Roles (exact names). Use the primary model; if it cannot run, use the fallback:
+
+  | Role            | Primary         | Fallback         | Use for                                                                                                                   |
+  | --------------- | --------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------- |
+  | `builder`       | GPT-6.3 Astra   | Claude Opus 5.6  | Implementation, PR fixes, bug hunts, UI, features                                                                         |
+  | `reviewer`      | other family    | —                | Routine review. Astra reviews Opus work; Opus reviews Astra work. Must be a different model family than whoever built it. |
+  | `deep-reviewer` | Claude Opus 5.6 | Claude Fable 5.2 | Hairy, high-stakes, or security-sensitive diffs                                                                           |
+  | `perf`          | Gemini 4 Neon   | Claude Opus 5.6  | Performance work. Always measure before and after.                                                                        |
+  | `orchestrator`  | GPT-6.3 Astra   | —                | Holding the goal and launching other roles                                                                                |
+  | `planner`       | GPT-6.3 Astra   | Claude Fable 5.2 | Scoping and fuzzy planning. Use Fable for big ambiguous scoping if quota allows.                                          |
+  | `writer`        | GPT-6.3 Astra   | —                | Docs and copy. Do not use Opus.                                                                                           |
+
+- If a `reviewer` would be the same family as the builder, switch to the other family.
+- For truly hard optimization, no model alone reaches the target. Instrument, measure, and dig in
+  rather than accepting a ~30% win.
+- **Reviews:** cap reviews at 3 rounds. Councils use different model families, never copies of one
+  model.
+- **Orchestrate:** a council of different model families brainstorms many approaches, implement and
+  compare them, write a clean final implementation, then run a review loop.
 - Effort rises as the work gets harder, longer, or less likely to have its mistakes caught, using
   the nearest level the model supports:
   - `low`: quick, mechanical steps, such as searching code or logs, reading docs, or mass renames.
