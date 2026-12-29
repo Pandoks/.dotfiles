@@ -106,11 +106,16 @@ These defaults yield to a project's AGENTS.md or my chat message.
 - Councils use distinct families. Seat Astra (`planner`), Neon (`perf`), and Opus (`deep-reviewer`)
   before work starts, independent of the future author. Reject duplicate families. If a role has no
   eligible model, stop unless the skill handles temporary outages. Report the gap.
+- Use a council only for hairy or ambiguous work; ordinary work uses one main role and a
+  second-opinion reviewer.
 - Effort rises as the work gets harder, longer, or less likely to have its mistakes caught, using
-  the nearest level the model supports. Skip Opus 5.6 max; high by default, xhigh to go deeper:
-  - `low`: quick, mechanical steps, such as searching code or logs, reading docs, or mass renames.
-  - `medium`: routine multistep work with a clear spec, such as carrying out an agreed plan, writing
-    tests for defined behavior, or brute-forcing until a check passes.
+  the nearest level the model supports. Skip Opus 5.6 max; high by default, xhigh to go deeper.
+  Announce the effort actually configured for the session or launched agent, and start delegated
+  agents at that effort:
+  - `low`: below the high default, for quick, mechanical steps, such as searching code or logs,
+    reading docs, or mass renames.
+  - `medium`: below the high default, for routine multistep work with a clear spec, such as carrying
+    out an agreed plan, writing tests for defined behavior, or brute-forcing until a check passes.
   - `high`: difficult, long, or loosely specified work, such as debugging an unknown cause,
     refactoring across many modules, or weighing designs.
   - `xhigh`: results that will be trusted rather than checked, such as code review, security audits,
