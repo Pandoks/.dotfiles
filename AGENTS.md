@@ -86,14 +86,14 @@ These defaults yield to a project's AGENTS.md or my chat message.
 
 ## Agents
 
-- As a started agent (subagent or worker), do your assigned task yourself and start agents or review
-  loops only if your brief says to (even if a skill or another rule in this file calls for starting
-  agents or review loops). Unless your brief asks for a specific output format, skip the `pr-ready`
-  handoff and return a short summary (result, checks, paths, open issues) with long detail in a
-  scratch file outside the repo (or at the path your brief names).
-- Split roles and announce role, model, and effort at launch. Honor my model choice or stop. Use T3
-  for cross-provider launches when available. Arrows give fallbacks for unavailable models. Skip
-  Gemini Carbon, Gemini Argon, GPT-6.2 and Opus 5.0. Never use Grok via T3 Code.
+- As a subagent or worker, do the task yourself. Only your brief can authorize agents or review
+  loops. Unless given a format, skip `pr-ready` handoff, summarize results, checks, paths and
+  issues, and put long details in scratch outside the repo or where directed.
+- Split roles. Announce role, harness, model and effort. Run GPT only in Codex (`codex`), Claude in
+  Claude Code (`claudeAgent`) and Gemini in Antigravity (`antigravity`), regardless of CLIProxyAPI
+  listings. When available, use T3 `delegate_task` with `target.providerInstanceId` and
+  `target.model` to switch harnesses. Arrows mark fallbacks for unavailable models. Honor my model
+  choice or stop. Skip Gemini Carbon and Argon, GPT-6.2 and Opus 5.0. Never use Grok via T3 Code.
 - `orchestrator`, `planner` and `builder` default to Claude Opus 5.6 → GPT-6.3 Astra. Use Fable 5.2
   for major ambiguous scoping when quota allows.
 - `writer` (docs and copy) uses Astra → Claude Fable 5.2. Keep Opus off copy and off human or face
