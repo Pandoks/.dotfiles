@@ -1,22 +1,28 @@
 # Hammerspoon URL Router
 
-Ordered Lua rules choose an application or Helium profile. A selective hook in macOS `swcd` sends
-matching Universal Link lookups to the same background helper used for ordinary HTTP(S) URLs. The
-helper accepts URL events and browsing-web activities, then sends them to Hammerspoon over a Mach
-message port. Unmatched lookups call Apple's original implementation unchanged while the selectors
-are valid. Invalid selectors make matched and unmatched HTTP(S) Universal Links fail closed, so a
-routed link such as a Notion page doesn't fall through to its native app. Matched links also fail
-until the hook acknowledges their selector generation. If the selector directory is removed or
-replaced while `swcd` runs, the hook instead hands every lookup back to Apple and reports the error,
-so routed links can open their native apps until `swcd` restarts.
+Ardia’s Air Traffic Control chooses a browser profile for external links. Lua handles Notion
+workspace lookups and explicit app overrides. A selective hook in macOS `swcd` sends matching
+Universal Link lookups to the same background helper used for ordinary HTTP(S) URLs. The helper
+accepts URL events and browsing-web activities, then sends them to Hammerspoon over a Mach message
+port. Unmatched lookups call Apple's original implementation unchanged while the selectors are
+valid. Invalid selectors make matched and unmatched HTTP(S) Universal Links fail closed, so a routed
+link such as a Notion page doesn't fall through to its native app. Matched links also fail until the
+hook acknowledges their selector generation. If the selector directory is removed or replaced while
+`swcd` runs, the hook instead hands every lookup back to Apple and reports the error, so routed
+links can open their native apps until `swcd` restarts.
 
 The helper remains the default HTTP and HTTPS application after activation. Unmatched links
-delivered to it use native Universal Link handling, then Helium when macOS reports no eligible
-native app. Other schemes and file URLs use the registered application order, excluding the helper
-and Hammerspoon. Missing Helium, process errors, and denied native launches fail explicitly with a
-log and popup. There is no second launch attempt after an actual dispatch failure. A rule naming a
-profile the browser doesn't have opens its link in the browser without one, so shared rules work on
-a Mac that lacks the profile. A `Local State` that exists but can't be read or decoded still fails.
+delivered to it use native Universal Link handling, then Ardia when macOS reports no eligible native
+app. Other schemes and file URLs use the registered application order, excluding the helper and
+Hammerspoon. Missing Ardia, process errors, and denied native launches fail explicitly with a log
+and popup. There is no second launch attempt after an actual dispatch failure.
+
+For Ardia, install the [Command Line plugin](https://ardia.dev/docs/cli/), create profiles named
+**Personal** and **Work**, then run `python3 ~/.hammerspoon/url_router/ardia.py` with Ardia open.
+This places the rules first in Air Traffic Control, preserving other rules and Everything Else.
+Rerunning reuses matching rules and stops on conflicting actions. The rules work independently of
+the helper. With the helper installed, native apps get first choice except for explicit Lua rules.
+Alt-S focuses Personal and Alt-A focuses Work. A missing window opens in the requested profile.
 
 The native hook uses private macOS APIs. Installation is guarded to the tested macOS 26.6.2 (25G83),
 27.0.1 (26A434) and 27.2.1 (26B131), CSR mask `0x46`, and `-arm64e_preview_abi` boot argument. On
@@ -31,7 +37,7 @@ identifier's prefix to have ten characters when decoding an app link.
 
 ## Setup
 
-Requires Hammerspoon, Helium, the Xcode command-line tools, Python 3, and the tested OS/SIP
+Requires Hammerspoon, Ardia, the Xcode command-line tools, Python 3, and the tested OS/SIP
 configuration. The protected `swcd` replacement and restoration run under the command-line tools'
 root-owned Python; `activate --login` calls `/bin/launchctl` directly. `stage` and `uninstall`
 disable and re-enable the clone without administrator rights. The installer never changes SIP or
@@ -40,6 +46,10 @@ boot arguments, logs out, reboots, or commits files.
 JSON (`"csr": 70` is `0x46`), or fails naming the first unmet requirement: SIP mask, tested build,
 boot argument, or command-line tools' Python. It changes nothing; `prepare`, `stage`, and `activate`
 repeat the same checks.
+
+The browser fallback is compiled into the helper. To change it on an existing installation, run
+`zsh ~/.hammerspoon/url_router/install.sh uninstall` before reinstalling. Keep the saved default
+browser installed until restoration completes.
 
 To upgrade an installation staged before the status file moved to the cache directory, uninstall it
 with its own copy first, because this installer rejects its state:
@@ -101,14 +111,11 @@ Edit ordered rules in `url_router/init.lua`, then reload Hammerspoon. A `host` s
 and includes subdomains; a `pattern` selector uses Lua patterns against the complete URL. The first
 match invokes `open(url)`, which returns a boolean. Actions may accept a second `report(message)`
 argument to supply failure details. The router logs and displays each declined, thrown, or invalid
-action result once; Chromium actions retain their own reporting when called directly.
-`chromium.url({ bundleID = "net.imput.helium", profile = "Work" })` selects a Chromium profile by
-its display name from `Local State` and launches the browser through `open -n -b`, so a
-cold-launched browser never belongs to Hammerspoon or dies on reload. A running browser takes the
-link and the extra instance exits; browser tab/window behavior remains under the browser's control.
-`router.by(adapter, { key = action }, default)` opens a URL with the action for the key its adapter
-finds. An adapter in `lib/url_adapters/` only finds the key and calls `done(key)` or
-`done(nil, error)`, now or later; an error is reported and opens nothing.
+action result once. `ardia("Work")` resolves the profile by name through `ardia call spaces.list`.
+It opens a tab in an existing window or creates a window for that profile. Missing and ambiguous
+profiles fail explicitly. `router.by(adapter, { key = action }, default)` opens a URL with the
+action for the key its adapter finds. An adapter in `lib/url_adapters/` only finds the key and calls
+`done(key)` or `done(nil, error)`, now or later; an error is reported and opens nothing.
 `notion.workspace({ lookup = true })` finds the workspace domain; `lookup` asks Notion's
 undocumented `getPublicPageData` endpoint about links that only carry a page ID, dashed or not
 (3-second limit). Reloading Hammerspoon during that lookup stops it, so the link opens nothing and
@@ -147,10 +154,10 @@ seconds. Hammerspoon may still act on a request after its reply deadline.
 
 ## Coverage and limits
 
-The preceding investigation tested selective redirection in an isolated macOS VM with matching
-OS/SIP settings, including real Work/Personal profile delivery, live selector reload, process
-restart, and clean reboot persistence. It also established that suppression alone fails callers
-requiring a native application. The production installer has also passed isolated VM warm
+Before the Ardia migration, the investigation tested selective redirection in an isolated macOS VM
+with matching OS/SIP settings, including real Work/Personal profile delivery, live selector reload,
+process restart, and clean reboot persistence. It also established that suppression alone fails
+callers requiring a native application. The production installer has also passed isolated VM warm
 activation, first-link delivery with callers requiring a native app, real Work/Personal browser
 history, live generation reload, stopped-Hammerspoon errors, and restoration of the old helper,
 default handlers, and Apple launch job. A clean reboot also passed first Work/Personal

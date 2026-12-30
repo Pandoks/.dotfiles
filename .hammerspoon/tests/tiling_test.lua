@@ -336,7 +336,7 @@ local function fakeDesktop(windowSpecs)
     end,
   }, { __index = _G })
   desktop.tiling = assert(loadfile(root .. "/tiling.lua", "t", environment))()
-  desktop.tiling.manage({ "Helium", "Ghostty", "Slack", "Notion Calendar", "T3 Code (Beta)" })
+  desktop.tiling.manage({ "Ardia", "Ghostty", "Slack", "Notion Calendar", "T3 Code (Beta)" })
   local forbidden = setmetatable({}, {
     __index = function(_, key)
       error("synchronous Accessibility read: " .. tostring(key))
@@ -415,7 +415,7 @@ test("new windows split the last tile along its longer side", function()
   desktop:event("created", 2)
   assertEqual(desktop:frame(1), "0,0 500x600", "wide tile splits side by side")
   assertEqual(desktop:frame(2), "500,0 500x600")
-  desktop:add({ id = 3, app = "Helium" })
+  desktop:add({ id = 3, app = "Ardia" })
   desktop:event("created", 3)
   assertEqual(desktop:frame(2), "500,0 500x300", "tall tile splits top and bottom")
   assertEqual(desktop:frame(3), "500,300 500x300")
@@ -425,7 +425,7 @@ test("only allowlisted apps tile, and Picture-in-Picture is left alone", functio
   local desktop = fakeDesktop({
     { id = 1, app = "Ghostty" },
     { id = 2, app = "Finder" },
-    { id = 3, app = "Helium", title = "Picture in Picture" },
+    { id = 3, app = "Ardia", title = "Picture in Picture" },
   })
   assertEqual(desktop:frame(1), "0,0 1000x600")
   assertEqual(desktop:frame(2), "none", "other apps are never moved")
@@ -448,7 +448,7 @@ test("closing a window gives its tile to its sibling", function()
   local desktop = fakeDesktop({
     { id = 1, app = "Ghostty" },
     { id = 2, app = "Slack" },
-    { id = 3, app = "Helium" },
+    { id = 3, app = "Ardia" },
   })
   desktop:remove(2)
   assertEqual(desktop:frame(1), "0,0 500x600")
@@ -475,7 +475,7 @@ test("swap exchanges tiles; warp splits the neighbor on the side moved toward", 
   local desktop = fakeDesktop({
     { id = 1, app = "Ghostty" },
     { id = 2, app = "Slack" },
-    { id = 3, app = "Helium" },
+    { id = 3, app = "Ardia" },
   })
   desktop.focusedId = 1
   desktop.tiling.swap("east")
@@ -508,7 +508,7 @@ test("a window resized by hand moves the splits on the dragged edges once releas
   local desktop = fakeDesktop({
     { id = 1, app = "Ghostty" },
     { id = 2, app = "Slack" },
-    { id = 3, app = "Helium" },
+    { id = 3, app = "Ardia" },
   })
   desktop.mouseButtons = { true }
   desktop:drag(2, rect(300, 0, 700, 400))
@@ -529,7 +529,7 @@ test("columns lay a Space out side by side in equal widths until toggled back", 
   local desktop = fakeDesktop({
     { id = 1, app = "Ghostty" },
     { id = 2, app = "Slack" },
-    { id = 3, app = "Helium" },
+    { id = 3, app = "Ardia" },
   })
   desktop.focusedId = 1
   desktop.tiling.columns()
@@ -576,7 +576,7 @@ test("existing windows tile in most-recently-used order", function()
   local desktop = fakeDesktop({
     { id = 3, app = "Ghostty" },
     { id = 1, app = "Slack" },
-    { id = 2, app = "Helium" },
+    { id = 2, app = "Ardia" },
   })
   assertEqual(desktop:frame(3), "0,0 500x600", "most recent first")
   assertEqual(desktop:frame(1), "500,0 500x300")
@@ -625,7 +625,7 @@ test("a display change while the screen is locked waits for the unlock to retile
   local desktop = fakeDesktop({
     { id = 1, app = "Ghostty" },
     { id = 2, app = "Slack" },
-    { id = 3, app = "Helium", space = 2 },
+    { id = 3, app = "Ardia", space = 2 },
   })
   desktop.sessionWatcher("locked")
   desktop.failFrame = true
@@ -681,7 +681,7 @@ test("focus reaches a zoomed window on the other display", function()
   local desktop = fakeDesktop({
     { id = 1, app = "Ghostty" },
     { id = 2, app = "Slack", space = 2 },
-    { id = 3, app = "Helium", space = 2 },
+    { id = 3, app = "Ardia", space = 2 },
   })
   desktop.focusedId = 3
   desktop.tiling.zoom()
@@ -694,8 +694,8 @@ end)
 test("non-PiP title changes skip sync, while Picture-in-Picture toggles still sync", function()
   local desktop = fakeDesktop({
     { id = 1, app = "Ghostty", title = "zsh" },
-    { id = 2, app = "Helium", title = "Docs" },
-    { id = 3, app = "Helium", title = "Picture in Picture" },
+    { id = 2, app = "Ardia", title = "Docs" },
+    { id = 3, app = "Ardia", title = "Picture in Picture" },
     { id = 4, app = "Slack", title = "General" },
   })
   desktop.focusedId = 4
@@ -738,7 +738,7 @@ test(
     local desktop = fakeDesktop({
       { id = 1, app = "Ghostty" },
       { id = 2, app = "Slack" },
-      { id = 3, app = "Helium" },
+      { id = 3, app = "Ardia" },
       { id = 4, app = "Ghostty" },
     })
     desktop.focusedId = 1
@@ -751,7 +751,7 @@ test(
     local resizeDesktop = fakeDesktop({
       { id = 1, app = "Ghostty" },
       { id = 2, app = "Slack" },
-      { id = 3, app = "Helium" },
+      { id = 3, app = "Ardia" },
     })
     resizeDesktop.focusedId = 2
     resizeDesktop.frameRequests = {}
@@ -796,7 +796,7 @@ test("area caches spaceDisplay calls until screen or Space watchers fire", funct
   local desktop = fakeDesktop({
     { id = 1, app = "Ghostty" },
     { id = 2, app = "Slack" },
-    { id = 3, app = "Helium", space = 3 },
+    { id = 3, app = "Ardia", space = 3 },
     { id = 4, app = "Slack", space = 2 },
   })
   local before = desktop.counts.spaceDisplay
@@ -838,7 +838,7 @@ test("focus skips window:frame for tiled windows and falls back otherwise", func
   local desktop = fakeDesktop({
     { id = 1, app = "Ghostty" },
     { id = 2, app = "Slack" },
-    { id = 3, app = "Helium" },
+    { id = 3, app = "Ardia" },
   })
   desktop.focusedId = 3
   desktop.tiling.float()
@@ -943,21 +943,19 @@ test(
   "keeps window tiled and resizes it when window:application() transiently returns nil",
   function()
     local desktop = fakeDesktop({
-      { id = 1, app = "Helium", space = 1 },
+      { id = 1, app = "Ardia", space = 1 },
       { id = 2, app = "Ghostty", space = 1 },
     })
     assertEqual(desktop:frame(1), "0,0 500x600")
     assertEqual(desktop:frame(2), "500,0 500x600")
 
-    -- Simulate Ghostty quitting while window:application() transiently fails for Helium.
     desktop:windowSpec(1).transientNilApp = true
     table.remove(desktop.windows, 2)
     desktop:event("destroyed", 2)
-    assertEqual(desktop:frame(1), "0,0 1000x600", "Helium stays tiled and expands to full screen")
+    assertEqual(desktop:frame(1), "0,0 1000x600", "Ardia stays tiled and expands to full screen")
 
-    -- Moving Helium still snaps back without needing to toggle float twice.
     desktop:drag(1, rect(100, 100, 400, 400))
-    assertEqual(desktop:frame(1), "0,0 1000x600", "Helium remains managed and snaps back on move")
+    assertEqual(desktop:frame(1), "0,0 1000x600", "Ardia remains managed and snaps back on move")
   end
 )
 
@@ -1139,7 +1137,7 @@ test("float fails fast and changes nothing when the focused window cannot be til
     { id = 3, app = "Finder", standard = false },
     { id = 4, app = "Finder", fullscreen = true },
     { id = 5, app = "Ghostty", fullscreen = true },
-    { id = 6, app = "Helium", title = "Picture in Picture" },
+    { id = 6, app = "Ardia", title = "Picture in Picture" },
     { id = 7, app = "Safari", title = "Picture-in-Picture" },
     { id = 8, app = "Finder", minimized = true },
   })

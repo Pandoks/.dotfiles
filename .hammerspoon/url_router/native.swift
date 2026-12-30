@@ -40,9 +40,9 @@ func openNative(_ url: URL) async throws {
             }
         }
 
-        guard let browser = workspace.urlForApplication(withBundleIdentifier: "net.imput.helium") else {
+        guard let browser = workspace.urlForApplication(withBundleIdentifier: "com.ardia.browser") else {
             throw NSError(domain: "HammerspoonURLRouter", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: "Helium is required to open web links",
+                NSLocalizedDescriptionKey: "Ardia is required to open web links",
             ])
         }
         application = browser
